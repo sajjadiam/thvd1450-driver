@@ -1,6 +1,6 @@
 # THVD1450 Driver — Software Architecture
 
-**Status:** Approved architectural choices; detailed API contracts proposed, portable core and host tests implemented; transport header contract published; transport implementation, adapters and hardware validation pending.  
+**Status:** Approved architectural choices; detailed API contracts proposed, portable core and host tests implemented; portable transport and initial host tests implemented; STM32 adapters and hardware validation pending.  
 **Language:** ISO C11 (freestanding embedded C)  
 **Execution:** Non-blocking, bare-metal, event-driven hybrid  
 **First target:** STM32G0B1CBT6  
@@ -79,7 +79,7 @@ docs/
     architecture.md
 ```
 
-Core headers and thvd1450.c are in flat src/ following [CODING_GUIDELINES.md](CODING_GUIDELINES.md), adapted from DRV8701_lib. Core host tests are in tests/. Transport headers are published; implementation and platform adapters remain planned. See [Transport API contract](TRANSPORT_API.md).
+Core headers and thvd1450.c are in flat src/ following [CODING_GUIDELINES.md](CODING_GUIDELINES.md), adapted from DRV8701_lib. Core host tests are in tests/. Transport headers, source and initial host tests are published; platform adapters remain planned. See [Transport API contract](TRANSPORT_API.md).
 
 ## 4. Hardware control and transition planning
 
@@ -278,7 +278,7 @@ The board designer must confirm pin mux, USART instance, DMA/DMAMUX channel allo
 | STM32 hardware tests | GPIO power-up, DE/nRE, D/R, differential A-B waveforms; first/last bit integrity, receiver readiness, turnaround and interrupt jitter |
 | Release gate | Measured supported baud range and turnaround; documented clock/wiring/backend configuration; no claim of untested performance |
 
-Use [requirements.md](requirements.md) IDs FR-001–013, TR-001–007, SW-001–007, HW-001–005 as traceability baseline. Core host tests exist; transport and hardware tests are not yet executed.
+Use [requirements.md](requirements.md) IDs FR-001–013, TR-001–007, SW-001–007, HW-001–005 as traceability baseline. Initial core and portable transport host tests passed locally; full coverage, exact-checkout CI and hardware verification remain separate gates.
 
 ## 12. Outstanding decisions
 

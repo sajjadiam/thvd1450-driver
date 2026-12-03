@@ -135,9 +135,11 @@ typedef struct {
     uint8_t phase;
     bool terminal_pending;
     bool abort_requested;
-    bool release_started;
+    bool core_cancel_started;
+    bool core_recover_attempted;
     bool uart_abort_done;
-    bool fault_pending;
+    bool cleanup_quiescent;
+    bool cleanup_suppressed;
 } thvd1450_transport_handle_t;
 
 /**

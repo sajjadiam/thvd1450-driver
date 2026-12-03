@@ -1,28 +1,55 @@
-# Core host tests
+# Host verification
 
-From the repository root, using GCC or Clang:
+Run from the repository root with GCC or Clang:
 
 ```sh
-cc -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror \
-    -Isrc src/thvd1450.c tests/test_core.c -o /tmp/thvd1450_test
-/tmp/thvd1450_test
+for suite in core transport; do
+    cc -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror \
+        -fsanitize=address,undefined -g -Isrc \
+        src/thvd1450.c src/thvd1450_transport.c tests/test_${suite}.c \
+        -o "/tmp/thvd1450_${suite}"
+    "/tmp/thvd1450_${suite}" || exit 1
+done
 ```
 
-For host toolchains supporting AddressSanitizer and UndefinedBehaviorSanitizer, add
-`-fsanitize=address,undefined -g`. Keep assertions enabled (do not define NDEBUG).
+Keep assertions enabled; do not define NDEBUG. Remove sanitizer flags only if
+the host compiler does not support them. The host mock cannot model physical
+RS-485 switching, true ISR/DMA concurrency, MCU latency or electrical behavior.
 
-Coverage: all 24 supported directed mode pairs including self-transitions, 8
-unsupported requests, guard boundaries and rollover, post-write timestamps,
-clock tolerance and overflow rejection, invalid configuration, event retention,
-fault release success/failure, explicit RX recovery, and independent instances. The suite also
-covers 63 abort checkpoints across supported transitions and initialization, two-stage abort
-guards, repeat-abort idempotency, retained events, failed release and failed RX restoration,
-and binding metadata.
+## Core coverage
 
-The mock is single-threaded. It does not validate UART/DMA, ISR races, real
-transceiver switching, timing on STM32, or physical bus release. Tied control
-requires HIL validation. Core cancellation/release is implemented; transport and UART abort remain unimplemented.
+24 supported directed mode pairs including self-transitions; 8 unsupported
+requests; 63 abort checkpoints; guard boundaries and rollover, post-write
+timestamps, clock tolerance, overflow rejection, invalid configuration,
+event retention, failed release and failed RX restoration, idempotent abort,
+binding metadata and independent core instances.
 
-Core and cancellation local verification used GCC and Clang with strict warnings and ASan/UBSan
-against equivalent copies of the published header declarations. Use the command
-above to verify the exact checked-out repository; CI has not yet been configured.
+## Transport coverage
+
+9 backend/profile combinations (three simulated UART backend classes and
+three control profiles); 10 cancellation/timeout paths across the five
+normal TX states; early feed completion, stale generation, final wire TC,
+hold timing across wrap, independent quiescence, precedence of abort/error/
+timeout, partial start failure, stuck abort, retained buffer after failed
+cleanup, explicit recovery, invalid binding, optional RX reader, preservation
+of previously accepted RX and coalesced RX notifications, failed event mailbox.
+
+The test backend is a deterministic UART simulation, not an actual STM32
+IT/DMA/polling implementation or ring-buffer implementation. Actual ISR
+races, hardware TC sequencing, circular DMA RX, measured turnaround, complete
+transport multi-instance testing and HIL remain outstanding.
+
+## Recorded local run
+
+GCC 14.2.0 and Clang 17.0.0, strict C11 warnings as errors, ASan and UBSan:
+both suites passed with both compilers. Core source and test and hardened
+transport source and test blobs match the locally tested files. The local
+headers contain equivalent declarations, not byte-identical copies of the
+documented repository headers. CI on the exact checkout is a separate gate.
+
+```text
+mode pairs: 24; unsupported requests: 8
+abort checkpoints: 63
+THVD1450 core tests passed
+transport tests passed: 9 backend/profile pairs, 10 cancellation/timeout paths
+```

@@ -6,7 +6,7 @@ A portable embedded C driver project for the Texas Instruments THVD1450 half-dup
 ![Interface](https://img.shields.io/badge/interface-RS--485-blue)
 ![Status](https://img.shields.io/badge/status-in%20development-orange)
 
-> **Project status:** Initial development. The portable transceiver core and host tests are implemented. The initial asynchronous transport source is published; transport host tests, review, STM32 adapter and hardware validation remain pending. No production-ready release is available.
+> **Project status:** Initial development. The portable transceiver core and host tests are implemented. The portable asynchronous transport and initial host regression tests are implemented. Local strict C11 GCC/Clang sanitizer tests passed; exact-checkout CI, STM32 adapters and hardware validation remain separate gates. No production-ready release is available.
 
 ## Overview
 
@@ -57,7 +57,7 @@ Verify logic-level compatibility between the MCU and transceiver, particularly w
 | Transmit with local echo | 1 | 0 | Enabled | Enabled |
 | Standby / shutdown | 0 | 1 | Disabled | Disabled |
 
-The local echo mode requires independent control of DE and /RE. If these pins are tied together to a single direction-control GPIO, only the receive and transmit modes above are directly available.
+The local echo mode is available with independent control of DE and /RE, or with /RE permanently low and DE controlled. If these pins are tied together to a single direction-control GPIO, only the receive and transmit modes above are directly available.
 
 ## Timing considerations
 
@@ -126,7 +126,7 @@ git clone https://github.com/sajjadiam/thvd1450-driver.git
 cd thvd1450-driver
 ```
 
-Run the portable core host tests as documented in [tests/README.md](tests/README.md). STM32 integration instructions will follow the adapter implementation.
+Run the portable core and transport host tests as documented in [tests/README.md](tests/README.md). STM32 integration instructions will follow the adapter implementation.
 
 ## Development roadmap
 
@@ -135,12 +135,13 @@ Run the portable core host tests as documented in [tests/README.md](tests/README
 - [x] Publish core C11 header contract
 - [x] Define asynchronous transport API contract
 - [x] Implement and test core cancellation/binding query extension
-- [ ] Implement and test asynchronous transport
+- [x] Implement asynchronous transport and initial host regression tests
 - [x] Implement transceiver mode control and transition timing
 - [ ] Define and implement the platform abstraction layer
 - [ ] Add UART integration and safe transmit-to-receive turnaround
 - [x] Add core host-side unit tests with mocked hardware interfaces
-- [ ] Add transport and adapter tests
+- [x] Add initial portable transport tests
+- [ ] Complete transport coverage and adapter tests
 - [ ] Validate timing and data integrity with a logic analyzer and oscilloscope
 - [ ] Add example firmware and integration documentation
 - [ ] Select a license and prepare the first release
@@ -158,4 +159,4 @@ This is an independent driver project and is not affiliated with or endorsed by 
 
 ## Asynchronous transport contract
 
-See [Transport API](docs/TRANSPORT_API.md) for generation-tagged UART events, physical TC, timeout/abort, RX acceptance and TX buffer ownership. The core abort and binding metadata extension is implemented; the initial transport source is available but not yet host-compiled or validated.
+See [Transport API](docs/TRANSPORT_API.md) for generation-tagged UART events, physical TC, timeout/abort, RX acceptance and TX buffer ownership. The core cancellation extension and hardened transport source have initial passing host tests; see [host verification](tests/README.md) for the precise scope and limitations.

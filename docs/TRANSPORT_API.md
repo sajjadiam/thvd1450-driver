@@ -1,6 +1,6 @@
 # Asynchronous Transport API — Contract Review
 
-**Status:** Initial portable implementation published; host compilation, regression tests and review pending.
+**Status:** Hardened portable implementation and host regression tests published; STM32 adapter and HIL pending.
 **Baseline:** [Architecture](architecture.md), [Requirements](requirements.md), [Coding guidelines](CODING_GUIDELINES.md).
 **Headers:** [transport](../src/thvd1450_transport.h), [UART port](../src/thvd1450_transport_port.h).
 
@@ -165,10 +165,14 @@ permits application reuse. RX_ACTIVITY has no TX ownership meaning.
 | AT-009 | Two instances and invalid requests | No cross-instance mutation; rejected request has no side effects |
 | AT-010 | Host compilation and target HIL | Strict C11 headers/implementation; measured turnaround, first/last bits and IRQ latency |
 
-Core-level abort tests exist; the full transport and hardware test plan remains unexecuted. The exact STM32 backend choice (HAL, LL or CMSIS/direct
+Core-level abort tests and initial transport regression tests exist; see [host verification](../tests/README.md). The full transport and hardware test plan is not yet complete. The exact STM32 backend choice (HAL, LL or CMSIS/direct
 registers), pin allocation, baud range, timer clock tolerance and RX DMA ring capacity are still
 open. No production or hardware readiness claim is made.
 
 ## Implementation status
 
-The initial transport source implements the ten declared APIs. Host compilation and transport regression tests have not yet been run; do not integrate it into hardware before verification. In FAULT the portable transport stops normal service and requires explicit recovery. Pending cleanup may continue only through recovery. Periodic owner service is required even when no hardware event is pending.
+The hardened source implements all ten public transport APIs. The initial local regression run passed under GCC and Clang with strict C11 flags and ASan/UBSan, using equivalent header declarations. Exact-checkout CI is a separate gate.
+
+The transport samples hardware events again before committing success, including after RX opening. Cleanup requires successful UART retirement, independently confirmed quiescence, a safe core RX state, RX suppression/restoration and a healthy mailbox observation. The primary transaction outcome is preserved separately from cleanup failure. Core recovery is attempted at most once per cleanup episode. FAULT requires explicit recovery; no implicit retry or new TX is allowed. Unread terminal records defer owner progress until consumption; the backend must retain sticky notifications in the interim. RX reads are permitted in RX_IDLE and normal TX states, not in FAULT or cleanup. Periodic owner service remains required.
+
+See [tests/README.md](../tests/README.md) for exercised cases and remaining gaps. No target adapter or hardware validation is claimed.
