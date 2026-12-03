@@ -4,7 +4,7 @@
 **Language:** ISO C11 (freestanding embedded C)  
 **Execution:** Non-blocking, bare-metal, event-driven hybrid  
 **First target:** STM32G0B1CBT6  
-**Selected license:** MIT (license text and copyright notice to be added separately)  
+**Selected license:** MIT ([LICENSE](../LICENSE))  
 **Requirements:** [Driver Requirements](requirements.md)
 
 This document resolves the architectural choices left open in the requirements baseline. It is not a claim that the application hardware integration is validated.
@@ -264,7 +264,7 @@ Use [requirements.md](requirements.md) IDs FR-001–013, TR-001–007, SW-001–
 - Application-selected peripheral framework, SDK/toolchain versions and IRQ priorities.
 - Maximum main-loop service interval, timing margins and timeout values for the target protocol.
 - RX ring capacity and application selection of RX IT or circular DMA; IT/DMA TX contract is portable, not a bundled peripheral implementation.
-- MIT copyright holder and standalone LICENSE file.
+- MIT license file present; verify attribution before tagging.
 - Transport implementation review, RX ring backend and build system.
 
 ## References

@@ -533,6 +533,39 @@ static void test_minimal_binding(void)
     assert(e.bus_release_confirmed && e.rx_ready && !f.m.de);
 }
 
+/* Two live transactions with equal generation IDs must remain isolated. */
+static void test_transport_instances(void)
+{
+    fixture_t a;
+    fixture_t b;
+    setup(&a, THVD1450_CTRL_TIED, THVD1450_UART_DMA);
+    setup(&b, THVD1450_CTRL_INDEPENDENT, THVD1450_UART_INTERRUPT);
+    send(&a, 200U);
+    send(&b, 200U);
+    wait_start(&a);
+    wait_start(&b);
+    assert(a.m.id == b.m.id);
+    tx_event(&a, a.m.id, THVD1450_UART_TX_WIRE_DONE);
+    a.m.quiescent = true;
+    const thvd1450_transport_event_t ea = terminal(&a);
+    assert(ea.result == THVD1450_TRANSPORT_RESULT_SUCCESS && ea.buffer_released);
+    assert(ea.rx_ready && !a.m.de);
+    step(&b);
+    assert(b.m.de && b.m.starts == 1U && state(&b).tx_buffer_owned);
+    assert(state(&b).state == THVD1450_TRANSPORT_STATE_TX_ACTIVE);
+    thvd1450_transport_event_t eb;
+    assert(thvd1450_transport_take_event(&b.transport, &eb) ==
+        THVD1450_TRANSPORT_ERROR_NO_DATA);
+    assert(thvd1450_transport_abort(&b.transport) == THVD1450_TRANSPORT_OK);
+    eb = terminal(&b);
+    assert(eb.result == THVD1450_TRANSPORT_RESULT_ABORTED && eb.buffer_released);
+    assert(eb.rx_ready && !b.m.de);
+    assert(state(&a).state == THVD1450_TRANSPORT_STATE_RX_IDLE);
+    assert(a.m.aborts == 0U && a.m.starts == 1U && a.m.remote);
+    assert(thvd1450_transport_take_event(&a.transport, &eb) ==
+        THVD1450_TRANSPORT_ERROR_NO_DATA);
+}
+
 int main(void)
 {
     for (unsigned c = 0U; c < 3U; ++c) {
@@ -555,6 +588,7 @@ int main(void)
     test_validation();
     test_event_failure();
     test_minimal_binding();
-    puts("transport tests passed: 9 backend/profile pairs, 10 cancellation/timeout paths, minimal binding");
+    test_transport_instances();
+    puts("transport tests passed: 9 backend/profile pairs, 10 cancellation/timeout paths, minimal binding, instance isolation");
     return 0;
 }

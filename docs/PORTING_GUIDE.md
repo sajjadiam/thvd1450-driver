@@ -132,3 +132,5 @@ read_rx are optional; leave max_rx_read zero if read_rx is NULL.
 For a bare-metal periodic loop, omit the event hint and call process once
 per loop iteration. Do not drain has_pending in an unbounded loop. The
 transport binding can omit clock_port; the core is the timebase authority.
+
+For a practical integration sequence, see [APPLICATION_INTEGRATION.md](APPLICATION_INTEGRATION.md).

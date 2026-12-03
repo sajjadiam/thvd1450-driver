@@ -4,9 +4,11 @@ Run from the repository root with GCC or Clang:
 
 ```sh
 for suite in core transport; do
+    extra=""
+    if [ "$suite" = transport ]; then extra=src/thvd1450_transport.c; fi
     cc -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror \
         -fsanitize=address,undefined -g -Isrc \
-        src/thvd1450.c src/thvd1450_transport.c tests/test_${suite}.c \
+        src/thvd1450.c $extra tests/test_${suite}.c \
         -o "/tmp/thvd1450_${suite}"
     "/tmp/thvd1450_${suite}" || exit 1
 done
@@ -37,7 +39,7 @@ of previously accepted RX and coalesced RX notifications, failed event mailbox.
 The test backend is a deterministic UART simulation, not an actual STM32
 IT/DMA/polling implementation or ring-buffer implementation. Actual ISR
 races, hardware TC sequencing, circular DMA RX, measured turnaround, complete
-transport multi-instance testing and HIL remain outstanding.
+target integration and HIL remain outstanding.
 
 ## Recorded local run
 
@@ -61,3 +63,7 @@ The port declarations were consolidated without changing callback signatures, co
 ## Minimal binding regression
 
 The transport suite additionally covers a NULL clock_port, NULL has_events and NULL read_rx: initialization, idle RX event, normal TX with independent quiescence, and abort. Existing explicit clock mismatch rejection remains covered. CI for this change is separate from previous runs.
+
+## Alpha preparation regression
+
+The previous unified port and minimal-binding exact-checkout workflows passed (runs 47159213429 and 47161228971). The new test exercises two simultaneous transports with equal generation IDs, distinct backend/profile contexts, success on one and abort on the other. The CI now links the core suite without the transport object. New CI result is a separate gate; no hardware concurrency is modeled.

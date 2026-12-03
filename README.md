@@ -6,7 +6,7 @@ A portable embedded C driver project for the Texas Instruments THVD1450 half-dup
 ![Interface](https://img.shields.io/badge/interface-RS--485-blue)
 ![Status](https://img.shields.io/badge/status-in%20development-orange)
 
-> **Project status:** Initial development. The portable transceiver core and host tests are implemented. The portable asynchronous transport and initial host regression tests are implemented. Local strict C11 GCC/Clang sanitizer tests passed; the prior exact-checkout CI passed; unified-port regression and hardware validation remain separate gates. No production-ready release is available.
+> **Project status:** Preparing v0.1.0-alpha. Portable core and optional transport are implemented; the previous exact-checkout CI passed. Application hardware integration and HIL remain unvalidated. No release tag or production qualification is claimed.
 
 ## Overview
 
@@ -107,6 +107,7 @@ thvd1450-driver/
 │   └── thvd1450_transport.c
 ├── tests/
 ├── docs/
+├── LICENSE
 └── README.md
 ```
 
@@ -119,7 +120,7 @@ git clone https://github.com/sajjadiam/thvd1450-driver.git
 cd thvd1450-driver
 ```
 
-Run the portable core and transport host tests as documented in [tests/README.md](tests/README.md). Implement the callbacks in your application according to the [porting guide](docs/PORTING_GUIDE.md).
+Run the portable core and transport host tests as documented in [tests/README.md](tests/README.md). Implement the callbacks in your application according to the [porting guide](docs/PORTING_GUIDE.md) and [application integration guide](docs/APPLICATION_INTEGRATION.md).
 
 ## Development roadmap
 
@@ -137,8 +138,10 @@ Run the portable core and transport host tests as documented in [tests/README.md
 - [x] Add initial portable transport tests
 - [ ] Complete transport coverage and application integration tests
 - [ ] Validate timing and data integrity with a logic analyzer and oscilloscope
-- [ ] Add example firmware and integration documentation
-- [ ] Select a license and prepare the first release
+- [x] Document application integration (no bundled board firmware)
+- [x] Add MIT license
+- [x] Prepare alpha release checklist
+- [ ] Verify and publish the alpha release
 
 ## References
 
@@ -147,7 +150,7 @@ Run the portable core and transport host tests as documented in [tests/README.md
 
 ## License
 
-MIT has been selected; the standalone license text and copyright notice remain pending.
+Released under the [MIT License](LICENSE).
 
 This is an independent driver project and is not affiliated with or endorsed by Texas Instruments.
 
@@ -158,3 +161,7 @@ See [Transport API](docs/TRANSPORT_API.md) for generation-tagged UART events, ph
 ## Minimal application integration
 
 Tied wiring needs only four core callbacks. Optional transport adds six required UART callbacks; has_events and read_rx can be omitted. The transport automatically uses the core clock if clock_port is NULL. See [porting guide](docs/PORTING_GUIDE.md) and [API review](docs/API_REVIEW.md).
+
+## Release preparation
+
+See [CHANGELOG.md](CHANGELOG.md) and the [alpha release checklist](docs/RELEASE_CHECKLIST.md). Hardware qualification is still open; no MCU-specific implementation is bundled.

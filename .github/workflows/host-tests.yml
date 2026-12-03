@@ -26,6 +26,8 @@ jobs:
         run: |
           set -eu
           for suite in core transport; do
-            "$CC" -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -g -Isrc src/thvd1450.c src/thvd1450_transport.c "tests/test_${suite}.c" -o "/tmp/thvd1450_${suite}"
+            extra=""
+            if [ "$suite" = transport ]; then extra=src/thvd1450_transport.c; fi
+            "$CC" -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -g -Isrc src/thvd1450.c $extra "tests/test_${suite}.c" -o "/tmp/thvd1450_${suite}"
             "/tmp/thvd1450_${suite}"
           done

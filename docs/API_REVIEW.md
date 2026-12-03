@@ -53,6 +53,4 @@ Existing host CI covers the prior baseline. The added minimal-binding test
 covers no clock duplication, no event hint, no RX reader, normal TX,
 RX notifications and abort. Run both regression suites and independent
 header compilation on the new commit before claiming verification.
-Hardware timing, actual ISR/DMA concurrency, complete transport
-multi-instance coverage, target resource measurement and license file
-remain open. No production qualification is implied.
+Baseline minimal-binding CI passed (run 47161228971). A transport instance-isolation regression is added in candidate preparation; verify its new CI. Hardware timing, actual ISR/DMA concurrency and target resource measurement remain open. No production qualification is implied.
