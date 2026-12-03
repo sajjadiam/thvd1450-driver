@@ -53,3 +53,7 @@ abort checkpoints: 63
 THVD1450 core tests passed
 transport tests passed: 9 backend/profile pairs, 10 cancellation/timeout paths
 ```
+
+## Unified port header regression
+
+The port declarations were consolidated without changing callback signatures, core/transport source or test source. The previous exact-checkout CI passed ([run 47095403618](https://github.com/sajjadiam/thvd1450-driver/actions/runs/47095403618)); this refactor requires its own CI result. Application hardware integration remains separate.

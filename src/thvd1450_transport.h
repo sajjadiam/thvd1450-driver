@@ -6,7 +6,7 @@
  *     One serialized owner, one TX transaction, no heap, no internal queue or protocol stack.
  * @note Every API is owner-context only. The backend ISR publishes hardware events through
  *     its own mailbox; no application callback is invoked from ISR.
- * @see thvd1450_transport_port.h, thvd1450.h
+ * @see thvd1450_port.h, thvd1450.h
  */
 #ifndef THVD1450_TRANSPORT_H
 #define THVD1450_TRANSPORT_H
@@ -15,7 +15,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "thvd1450.h"
-#include "thvd1450_transport_port.h"
+#include "thvd1450_port.h"
 
 /** @brief Synchronous API outcome; accepted operations complete asynchronously. */
 typedef enum {

@@ -1,13 +1,13 @@
 # THVD1450 Driver — Software Architecture
 
-**Status:** Approved architectural choices; detailed API contracts proposed, portable core and host tests implemented; portable transport and initial host tests implemented; STM32 adapters and hardware validation pending.  
+**Status:** Approved architectural choices; detailed API contracts proposed, portable core and host tests implemented; portable transport and initial host tests implemented; application integration and hardware validation pending.  
 **Language:** ISO C11 (freestanding embedded C)  
 **Execution:** Non-blocking, bare-metal, event-driven hybrid  
 **First target:** STM32G0B1CBT6  
 **Selected license:** MIT (license text and copyright notice to be added separately)  
 **Requirements:** [Driver Requirements](requirements.md)
 
-This document resolves the architectural choices left open in the requirements baseline. It is not a claim that the library, adapters or tests already exist.
+This document resolves the architectural choices left open in the requirements baseline. It is not a claim that the application hardware integration is validated.
 
 ## 1. Architecture decisions
 
@@ -16,15 +16,17 @@ This document resolves the architectural choices left open in the requirements b
 | ADR-001 | C11, portable core, no heap | Predictable resource ownership; vendor-independent host tests |
 | ADR-002 | Function pointers and per-instance context | Multiple devices and replaceable hardware implementations |
 | ADR-003 | Main-loop state machine with interrupt-produced events | Single state owner; bounded, non-blocking operations |
-| ADR-004 | UART interrupt and DMA backends in v1 | Both transfer mechanisms available without changing core; polling remains an extension |
+| ADR-004 | Application-provided UART IT/DMA or polling | Common contract; application selects and implements hardware operations |
 | ADR-005 | 32-bit free-running microsecond timebase | Simple modular elapsed-time arithmetic |
 | ADR-006 | Caller-owned TX buffers; optional caller-backed RX ring | Avoid mandatory copies and fixed core RAM allocation |
 | ADR-007 | Immediate status plus asynchronous events | Separate request acceptance from operation completion |
 | ADR-008 | Tied and independent DE/nRE wiring | Current board uses one DIR GPIO; general architecture supports independent control |
-| ADR-009 | STM32G0B1CBT6 first hardware adapter | Actual target for initial hardware validation |
+| ADR-009 | STM32G0B1CBT6 first application validation target | Actual target for initial hardware validation |
 | ADR-010 | MIT | Permissive licensing selected by project owner |
 
 DE-only control (nRE tied low) is retained as a third compatible wiring profile from the requirements, with implementation/testing proposed for v1. No MCU pin assignment, USART instance, clock tree or baud rate is assumed.
+
+**ADR-011 — Unified port header:** Application owns all hardware implementation; GPIO/time and optional UART tables share one header without merging their logical responsibilities. No vendor-specific driver source will be added to the library.
 
 ## 2. Layer boundaries
 
@@ -33,10 +35,10 @@ flowchart TD
     A["Application / protocol"] --> T["Optional asynchronous transport"]
     A --> C["Transceiver core: modes and timing"]
     T --> C
-    T --> U["UART port contract"]
-    C --> P["GPIO / time port contract"]
-    U --> S["STM32G0 UART IT or DMA adapter"]
-    P --> H["STM32G0 GPIO / TIM2 adapter"]
+    T --> U["UART contract in thvd1450_port.h"]
+    C --> P["GPIO / time contract in thvd1450_port.h"]
+    U --> S["Application UART IT / DMA / polling"]
+    P --> H["Application GPIO / timebase"]
     S --> D["D / R"]
     H --> E["DE / nRE"]
     D --> X["THVD1450"]
@@ -47,7 +49,7 @@ flowchart TD
 
 - **Transceiver core:** only mode control, wiring capabilities, timing and readiness. No UART, DMA, HAL, CMSIS or RTOS dependency.
 - **Transport:** owns a single asynchronous TX transaction, sequences the core and UART port, manages timeout/abort and publishes completion. Optional for users who already have a UART stack.
-- **Port:** supplies bounded operations, hardware event snapshots and timing. Owns target-specific register access and ISR synchronization.
+- **Port:** supplies bounded operations, hardware event snapshots and timing. Application implements callbacks, owns target-specific peripheral initialization, access and ISR synchronization. No MCU-specific port source ships in the library.
 - **Application:** owns bus arbitration, framing, addressing, CRC, retry policy and protocol timing.
 
 A transport instance exclusively owns its transceiver and UART while bound. Direct application mode requests must not bypass that ownership. Separate instances must not drive the same GPIO/UART resources concurrently.
@@ -61,16 +63,7 @@ src/
     thvd1450_config.h
     thvd1450.c
     thvd1450_transport.h
-    thvd1450_transport_port.h
     thvd1450_transport.c
-ports/
-    stm32g0/
-        thvd1450_stm32g0.h
-        thvd1450_stm32g0.c
-        thvd1450_stm32g0_uart_it.c
-        thvd1450_stm32g0_uart_dma.c
-examples/
-    stm32g0b1cbt6/
 tests/
     unit/
     mocks/
@@ -79,7 +72,7 @@ docs/
     architecture.md
 ```
 
-Core headers and thvd1450.c are in flat src/ following [CODING_GUIDELINES.md](CODING_GUIDELINES.md), adapted from DRV8701_lib. Core host tests are in tests/. Transport headers, source and initial host tests are published; platform adapters remain planned. See [Transport API contract](TRANSPORT_API.md).
+Core headers and thvd1450.c are in flat src/ following [CODING_GUIDELINES.md](CODING_GUIDELINES.md), adapted from DRV8701_lib. Core host tests are in tests/. Transport headers, source and initial host tests are published; hardware implementations belong exclusively to the application. See [Transport API contract](TRANSPORT_API.md).
 
 ## 4. Hardware control and transition planning
 
@@ -188,7 +181,7 @@ The main loop calls process periodically; each call performs a bounded number of
 
 ## 7. Port and public API contracts (proposed)
 
-The published core headers in src/ are the current declaration contract. The following earlier sketch is superseded by thvd1450_port.h: separate port status, operation table, init_safe, force_release and maximum tick frequency. UART header declarations are now published in src/thvd1450_transport.h and src/thvd1450_transport_port.h; the detailed behavioral contract is in [TRANSPORT_API.md](TRANSPORT_API.md) and supersedes the earlier provisional transport sketch where necessary.
+The published core headers in src/ are the current declaration contract. The following earlier sketch is superseded by thvd1450_port.h: separate port status, operation table, init_safe, force_release and maximum tick frequency. UART header declarations are now published in src/thvd1450_transport.h and src/thvd1450_port.h; the detailed behavioral contract is in [TRANSPORT_API.md](TRANSPORT_API.md) and supersedes the earlier provisional transport sketch where necessary.
 
 See [thvd1450_port.h](../src/thvd1450_port.h) for the actual port declarations.
 
@@ -246,26 +239,11 @@ An operation ID and hardware retirement/flag clearing are both necessary to prev
 
 A terminal TX record is retained until consumed; reject another TX while it is outstanding. RX notifications may be coalesced, not terminal TX outcomes. On error, attempt immediate bus release and UART abort, then recover RX if possible. If GPIO release cannot be established, report bus state unknown. If hardware cannot be quiesced by cleanup deadline, enter FAULT, report buffer still owned by backend and forbid reuse until explicit recovery confirms quiescence. A failure event alone must not release a buffer still read by DMA. No busy waits or silent failure-to-success conversions.
 
-## 10. STM32G0B1CBT6 adapter
+## 10. Application integration (STM32G0B1CBT6 reference target)
 
-ST DS13560 Rev 6 identifies TIM2 as a 32-bit general-purpose timer, and RM0444 Rev 6 describes USART interrupt and DMA operation.
+No STM32-specific source is part of the library. The integrator chooses CubeMX/HAL, LL, direct registers or other platform services, configures pin mux, clocks, timers, UART, DMA and interrupts, and implements the callback tables in thvd1450_port.h. STM32G0B1CBT6 is the first intended application validation target, not a library dependency.
 
-| Resource | v1 design |
-| --- | --- |
-| GPIO | Software DIR or independent DE/nRE; initialize inactive output latch before enabling output mode; external reset bias recommended |
-| TIM2 | Free-running upcounter, ARR = UINT32_MAX; PSC = f_TIM2 / 1 MHz - 1 when the ratio is exact and fits 16 bits |
-| USART | Conventional asynchronous UART, separate TX/RX pins; external transceiver supplies half duplex; no USART single-wire half-duplex mode |
-| IT TX | TXE/TXFNF feeds data; arm TC interrupt only after final data submitted |
-| DMA TX | Normal DMA, DMA completion means buffer submitted; disable DMA request/retire DMA, then monitor final USART TC; do not clear a valid final TC at handoff |
-| IT RX | RXNE/RXFNE and error IRQs, optional ring |
-| DMA RX | Optional circular DMA ring, HT/TC plus optional IDLE notifications; account for wrap and errors |
-| NVIC | Route shared IRQs to correct peripheral/instance; verify priorities and latency |
-
-TIM2 clock must be derived from the actual RCC/APB configuration, not assumed equal to CPU clock. For a confirmed 64 MHz timer kernel clock, PSC = 63. Load prescaler/ARR correctly before starting the timer. Verify clock tolerance and debug/low-power behavior. No prescaler or baud rate is hardcoded in the portable core.
-
-RM0444 Rev 6, USART transmission and DMA sections (pp. 995–996, 1026–1027) establish that the final USART TC, not DMA TCIF or TXE/TXFNF, indicates completed line transmission. Clear stale TC before starting a new operation; enable TCIE only for the final drain phase. The chosen STM32CubeG0 HAL/LL/direct-register adapter must preserve these semantics. HAL versus LL/register-level implementation and SDK revision remain open decisions.
-
-The board designer must confirm pin mux, USART instance, DMA/DMAMUX channel allocation, timer availability, peripheral clocks and logic-level compatibility. If THVD1450 VCC is 5 V, verify R-to-MCU pin tolerance against DS13560; do not assume every pin is 5 V tolerant. Consult ES0548 errata for the actual silicon revision before implementing the adapter.
+See [PORTING_GUIDE.md](PORTING_GUIDE.md) for the application boundary, timing, UART completion, RX and abort contracts. Hardware-assisted DE must not be used concurrently with library GPIO direction control.
 
 ## 11. Verification gates
 
@@ -283,9 +261,9 @@ Use [requirements.md](requirements.md) IDs FR-001–013, TR-001–007, SW-001–
 ## 12. Outstanding decisions
 
 - Exact USART, GPIO pinout, THVD1450 supply voltage, RCC clock tree and target baud range.
-- STM32CubeG0 HAL versus LL/direct-register adapter, SDK/toolchain versions and IRQ priorities.
+- Application-selected peripheral framework, SDK/toolchain versions and IRQ priorities.
 - Maximum main-loop service interval, timing margins and timeout values for the target protocol.
-- RX ring capacity and whether circular RX DMA ships in the initial adapter release or a follow-up; TX IT and DMA are both v1 commitments.
+- RX ring capacity and application selection of RX IT or circular DMA; IT/DMA TX contract is portable, not a bundled peripheral implementation.
 - MIT copyright holder and standalone LICENSE file.
 - Transport implementation review, RX ring backend and build system.
 

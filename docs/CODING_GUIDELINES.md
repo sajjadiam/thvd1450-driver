@@ -1,6 +1,6 @@
 # THVD1450 C11 Coding and Documentation Guidelines
 
-**Scope:** All source files, tests, ports and future contributions.
+**Scope:** All source files, tests and future contributions.
 **Style baseline:** [DRV8701_lib — CODING_GUIDELINES.md](https://github.com/sajjadiam/DRV8701_lib/blob/main/docs/CODING_GUIDELINES.md). Device-specific rules are adapted to THVD1450; motor/PWM/fault-input behavior is not imported.
 
 ## 1. Language and portability
@@ -43,7 +43,7 @@
 
 - Shared helpers precede their first use; API-specific helpers precede the corresponding public function inside its section. Keep process physically last.
 - No dummy or success-returning placeholders for unimplemented APIs.
-- Keep all portable .c and .h files together in flat src/; tests and mocks in tests/; adapters in ports/<platform>/; usage in examples/; design documents in docs/. No include/ directory.
+- Keep all portable .c and .h files together in flat src/; tests and mocks in tests/; one hardware contract in src/thvd1450_port.h; hardware callback implementations in the consuming application; design documents in docs/. No include/ directory.
 - Headers must compile independently and use include guards.
 
 ## 4. Non-blocking and concurrency

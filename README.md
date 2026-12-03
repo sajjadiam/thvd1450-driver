@@ -6,7 +6,7 @@ A portable embedded C driver project for the Texas Instruments THVD1450 half-dup
 ![Interface](https://img.shields.io/badge/interface-RS--485-blue)
 ![Status](https://img.shields.io/badge/status-in%20development-orange)
 
-> **Project status:** Initial development. The portable transceiver core and host tests are implemented. The portable asynchronous transport and initial host regression tests are implemented. Local strict C11 GCC/Clang sanitizer tests passed; exact-checkout CI, STM32 adapters and hardware validation remain separate gates. No production-ready release is available.
+> **Project status:** Initial development. The portable transceiver core and host tests are implemented. The portable asynchronous transport and initial host regression tests are implemented. Local strict C11 GCC/Clang sanitizer tests passed; the prior exact-checkout CI passed; unified-port regression and hardware validation remain separate gates. No production-ready release is available.
 
 ## Overview
 
@@ -76,29 +76,25 @@ The relevant enable delay depends on the actual pin transition sequence and shut
 
 During transmission, DE must remain asserted until the UART has physically transmitted the final stop bit. DMA completion or a transmit-data-register-empty event alone is not sufficient. Bus turnaround and receiver readiness must be validated on the target hardware.
 
-## Proposed architecture
+## Architecture
 
 ```text
-Application / protocol (e.g. Modbus RTU)
-                  |
-          THVD1450 driver core
-                  |
-        Platform abstraction layer
-                  |
-          GPIO / UART / Timer
-                  |
-            THVD1450 IC
-                  |
-              RS-485 bus
+Application / protocol
+        |                    Application-owned hardware callbacks
+        v                                  ^
+Optional transport --> Transceiver core --> thvd1450_port.h
+                                           | (contract only)
+                                           v
+                               GPIO / Timer / UART / DMA
 ```
 
 - **Driver core:** Transceiver mode control, transition sequencing, and timing requirements.
-- **Platform layer:** GPIO operations, UART integration, and timing primitives supplied by the target MCU.
+- **Application port:** GPIO, timebase and optional UART callbacks implemented by the integrator. Peripheral configuration, IRQs, DMA, RX storage and board pin selection belong to the application.
 - **Protocol layer:** Framing, CRC, addressing, and bus arbitration remain outside the driver core.
 
-The core is intended to avoid dynamic memory allocation and vendor-specific dependencies. The execution model is C11, bare-metal and non-blocking, with an owner-context state machine and ISR-produced UART events. The first target is STM32G0B1CBT6; IT and DMA TX are planned.
+The core is intended to avoid dynamic memory allocation and vendor-specific dependencies. The execution model is C11, bare-metal and non-blocking, with an owner-context state machine and ISR-produced UART events. The first target is STM32G0B1CBT6; IT and DMA TX are application-provided backend choices.
 
-## Planned repository structure
+## Repository structure
 
 ```text
 thvd1450-driver/
@@ -108,16 +104,13 @@ thvd1450-driver/
 │   ├── thvd1450_config.h
 │   ├── thvd1450.c
 │   ├── thvd1450_transport.h
-│   ├── thvd1450_transport_port.h
 │   └── thvd1450_transport.c
-├── ports/
-├── examples/
 ├── tests/
 ├── docs/
 └── README.md
 ```
 
-The three core headers, thvd1450.c, host tests and two transport headers exist; the initial transport source exists; platform files remain planned. Core headers and sources are colocated, following the DRV8701_lib style. See [architecture](docs/architecture.md) and [coding guidelines](docs/CODING_GUIDELINES.md).
+The library contains portable sources and a single hardware contract, `src/thvd1450_port.h`. No vendor-specific port implementation is shipped. Core-only users do not implement UART callbacks. See [porting guide](docs/PORTING_GUIDE.md), [architecture](docs/architecture.md) and [coding guidelines](docs/CODING_GUIDELINES.md).
 
 ## Getting started
 
@@ -126,7 +119,7 @@ git clone https://github.com/sajjadiam/thvd1450-driver.git
 cd thvd1450-driver
 ```
 
-Run the portable core and transport host tests as documented in [tests/README.md](tests/README.md). STM32 integration instructions will follow the adapter implementation.
+Run the portable core and transport host tests as documented in [tests/README.md](tests/README.md). Implement the callbacks in your application according to the [porting guide](docs/PORTING_GUIDE.md).
 
 ## Development roadmap
 
@@ -137,11 +130,12 @@ Run the portable core and transport host tests as documented in [tests/README.md
 - [x] Implement and test core cancellation/binding query extension
 - [x] Implement asynchronous transport and initial host regression tests
 - [x] Implement transceiver mode control and transition timing
-- [ ] Define and implement the platform abstraction layer
-- [ ] Add UART integration and safe transmit-to-receive turnaround
+- [x] Consolidate application-owned hardware contracts into one port header
+- [x] Document port integration
+- [ ] Validate application UART integration and safe transmit-to-receive turnaround
 - [x] Add core host-side unit tests with mocked hardware interfaces
 - [x] Add initial portable transport tests
-- [ ] Complete transport coverage and adapter tests
+- [ ] Complete transport coverage and application integration tests
 - [ ] Validate timing and data integrity with a logic analyzer and oscilloscope
 - [ ] Add example firmware and integration documentation
 - [ ] Select a license and prepare the first release

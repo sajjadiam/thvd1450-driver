@@ -1,12 +1,12 @@
 # Asynchronous Transport API — Contract Review
 
-**Status:** Hardened portable implementation and host regression tests published; STM32 adapter and HIL pending.
+**Status:** Hardened portable implementation and host regression tests published; application integration and HIL pending.
 **Baseline:** [Architecture](architecture.md), [Requirements](requirements.md), [Coding guidelines](CODING_GUIDELINES.md).
-**Headers:** [transport](../src/thvd1450_transport.h), [UART port](../src/thvd1450_transport_port.h).
+**Headers:** [transport](../src/thvd1450_transport.h), [UART port](../src/thvd1450_port.h).
 
 The portable transport is optional. Its public API has ten operations, numbered in header order;
 its source will follow the DRV8701 coding style with process physically last. The UART backend
-can be IT, DMA or non-blocking polling; IT and DMA TX are v1 commitments, not implemented features.
+can be IT, DMA or non-blocking polling; IT, DMA and polling are application implementation choices; no hardware backend is bundled.
 No UART type, HAL handle, DMA register, scheduler, or MCU-specific identifier enters the portable API.
 
 ## 1. Ownership and admission
@@ -113,7 +113,7 @@ and cannot release DE. A TC detected during an underrun/idle gap is not final co
 For STM32G0, IT feeds TXE/TXFNF and arms final TC handling after the last byte; normal DMA uses
 DMA TC as feed completion and then checks final USART TC, including a TC already asserted at
 handoff. Never clear a valid final TC merely because DMA completed. See architecture §10,
-RM0444 USART chapter; exact register sequence and silicon errata review belong to the adapter.
+RM0444 USART chapter; exact register sequence and silicon errata review belong to the application.
 
 take_events atomically consumes a generation-tagged TX flag snapshot plus independent RX flags.
 Ignore mismatched TX generations without using them to release data. RX flags are independent of
@@ -129,7 +129,7 @@ are optional; periodic service remains the fallback for missed notifications and
 
 ## 6. RX delivery and buffer ownership
 
-RX ring is optional and caller-backed in the UART adapter, not allocated in transport.
+RX ring is optional and caller-backed in the application UART backend, not allocated in transport.
 The port advertises max_rx_read to bound each read. A missing read_rx callback with zero
 max_rx_read means unsupported. TX and RX buffer storage cannot overlap. Preserve previously
 accepted remote bytes when switching to TX. IT RX uses drop-new on full ring with sticky overflow.
@@ -175,4 +175,4 @@ The hardened source implements all ten public transport APIs. The initial local 
 
 The transport samples hardware events again before committing success, including after RX opening. Cleanup requires successful UART retirement, independently confirmed quiescence, a safe core RX state, RX suppression/restoration and a healthy mailbox observation. The primary transaction outcome is preserved separately from cleanup failure. Core recovery is attempted at most once per cleanup episode. FAULT requires explicit recovery; no implicit retry or new TX is allowed. Unread terminal records defer owner progress until consumption; the backend must retain sticky notifications in the interim. RX reads are permitted in RX_IDLE and normal TX states, not in FAULT or cleanup. Periodic owner service remains required.
 
-See [tests/README.md](../tests/README.md) for exercised cases and remaining gaps. No target adapter or hardware validation is claimed.
+See [tests/README.md](../tests/README.md) for exercised cases and remaining gaps. No target hardware integration or hardware validation is claimed.

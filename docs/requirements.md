@@ -103,7 +103,7 @@ A peer response must not be assumed to arrive after the local receiver has becom
 | ID | Requirement |
 | --- | --- |
 | SW-001 | The driver core SHALL be written in portable C and SHALL NOT include MCU-vendor HAL or RTOS headers. |
-| SW-002 | GPIO and timing services SHALL be provided through a documented platform interface. UART services SHALL remain separable from transceiver-only control. |
+| SW-002 | GPIO and timing services SHALL be provided through one documented application-owned port header. UART services SHALL remain logically separable and optional. The application SHALL implement the callbacks and configure its hardware; the library SHALL NOT supply MCU-specific peripheral drivers. |
 | SW-003 | The core SHALL NOT allocate dynamic memory; instance storage SHALL have a documented owner and lifetime. |
 | SW-004 | Public symbols SHALL use a consistent thvd1450 prefix. Inputs and state transitions SHALL have documented contracts and error behavior. |
 | SW-005 | The core SHALL be testable on a host using mocked platform operations. |
