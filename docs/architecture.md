@@ -1,6 +1,6 @@
 # THVD1450 Driver — Software Architecture
 
-**Status:** Approved architectural choices; detailed API contracts proposed, implementation and validation pending.  
+**Status:** Approved architectural choices; detailed API contracts proposed, core headers published; implementation and validation pending.  
 **Language:** ISO C11 (freestanding embedded C)  
 **Execution:** Non-blocking, bare-metal, event-driven hybrid  
 **First target:** STM32G0B1CBT6  
@@ -55,12 +55,12 @@ A transport instance exclusively owns its transceiver and UART while bound. Dire
 ## 3. Proposed source layout
 
 ```text
-include/
+src/
     thvd1450.h
     thvd1450_port.h
-    thvd1450_transport.h
-src/
+    thvd1450_config.h
     thvd1450.c
+    thvd1450_transport.h
     thvd1450_transport.c
 ports/
     stm32g0/
@@ -78,7 +78,7 @@ docs/
     architecture.md
 ```
 
-Names and layout are proposed; no source files have been created by this document.
+Core headers are published in flat src/ following [CODING_GUIDELINES.md](CODING_GUIDELINES.md), adapted from DRV8701_lib. Implementation, transport headers, ports and tests remain planned.
 
 ## 4. Hardware control and transition planning
 
@@ -156,7 +156,7 @@ The application must verify that the earliest peer start bit arrives only after 
 
 ### 6.1 Transceiver core
 
-States: UNINITIALIZED, TRANSITIONING, READY, FAULT. Current applied pin state, requested mode and ready mode are distinct. A mode is not reported ready until its transition steps and guards have finished. Invalid/unsupported requests cause no GPIO changes. Fault means commanded hardware state cannot be trusted; recovery requires explicit successful reinitialization.
+States: UNINITIALIZED, TRANSITIONING, READY, FAULT. Current applied pin state, requested mode and ready mode are distinct. A mode is not reported ready until its transition steps and guards have finished. Invalid/unsupported requests cause no GPIO changes. Fault means commanded hardware state cannot be trusted; recovery requires explicit successful safe reinitialization via thvd1450_recover. Core terminal events are retained until consumed; no subsequent normal request may overwrite an unread event. In FAULT the core may service a release guard after a successful force_release; a fault event must not claim release before this guard. A failed release remains unknown.
 
 ### 6.2 Asynchronous transport
 
@@ -187,17 +187,9 @@ The main loop calls process periodically; each call performs a bounded number of
 
 ## 7. Port and public API contracts (proposed)
 
-Illustrative signatures; final public types and headers will be reviewed separately.
+The published core headers in src/ are the current declaration contract. The following earlier sketch is superseded by thvd1450_port.h: separate port status, operation table, init_safe, force_release and maximum tick frequency. UART signatures remain proposed.
 
-```c
-typedef struct {
-    void *context;
-    thvd1450_status_t (*set_dir)(void *ctx, bool high);
-    thvd1450_status_t (*set_de)(void *ctx, bool high);
-    thvd1450_status_t (*set_nre)(void *ctx, bool high);
-    uint32_t (*now_us)(void *ctx);
-} thvd1450_port_t;
-```
+See [thvd1450_port.h](../src/thvd1450_port.h) for the actual port declarations.
 
 The port requires only callbacks appropriate to its wiring profile, plus time. GPIO writes return after the output is established or conservatively bounded. A success is not a readback verification of the external transceiver. Context, configuration, instances, UART resources and buffers remain valid for the duration of their use.
 
@@ -222,6 +214,10 @@ Proposed public operations:
 | thvd1450_request_mode | Accept an asynchronous supported mode change |
 | thvd1450_process | Advance transceiver-only state machine |
 | thvd1450_get_state | Return applied/requested/ready state snapshot |
+| thvd1450_recover | Explicit fault recovery toward RX |
+| thvd1450_take_event | Consume retained core terminal event |
+| thvd1450_has_pending | Immediate work or unread event |
+| thvd1450_next_deadline | External scheduling hint |
 | thvd1450_transport_init | Bind a configured UART port and exclusive core |
 | thvd1450_transport_send | Accept one buffer, length and timeout; no copy |
 | thvd1450_transport_process | Advance transport and its bound core |
@@ -243,7 +239,7 @@ An operation ID and hardware retirement/flag clearing are both necessary to prev
 - TX is caller-owned; the caller must keep data unchanged until a terminal event confirms the UART/DMA no longer accesses it.
 - RX ring is optional and caller-backed; the RX backend owns production, the application owns consumption. Define occupancy, overflow and synchronization explicitly. For IT RX, drop-new with sticky overflow is the initial policy. For circular DMA RX, unread data may be overwritten by hardware; detect/report data loss and resynchronize rather than presenting it as valid. DMA wrap/HT/TC accounting and maximum service latency must prevent ambiguous laps; IDLE is a notification, not packet framing.
 - RX disabled intervals and local echo are not remote payload. Gate or classify samples in the adapter; preserve legitimate bytes arriving after receiver readiness. Avoid flushing after the receive window has opened.
-- Immediate statuses: OK (accepted), INVALID_ARG, INVALID_STATE, UNSUPPORTED, BUSY, PORT_ERROR. Async results: RX_READY, MODE_READY (core), TX_COMPLETE, TX_ABORTED, TX_TIMEOUT, TX_ERROR, RX_OVERFLOW/RX_ERROR, FAULT as appropriate. These names are provisional.
+- Immediate statuses: OK (accepted or synchronous success), INVALID_ARG, INVALID_STATE, NOT_INITIALIZED, UNSUPPORTED, BUSY, PORT_ERROR, NO_DATA. Async results: RX_READY, MODE_READY (core), TX_COMPLETE, TX_ABORTED, TX_TIMEOUT, TX_ERROR, RX_OVERFLOW/RX_ERROR, FAULT as appropriate. These names are provisional.
 
 A terminal TX record is retained until consumed; reject another TX while it is outstanding. RX notifications may be coalesced, not terminal TX outcomes. On error, attempt immediate bus release and UART abort, then recover RX if possible. If GPIO release cannot be established, report bus state unknown. If hardware cannot be quiesced by cleanup deadline, enter FAULT, report buffer still owned by backend and forbid reuse until explicit recovery confirms quiescence. A failure event alone must not release a buffer still read by DMA. No busy waits or silent failure-to-success conversions.
 
@@ -288,7 +284,7 @@ Use [requirements.md](requirements.md) IDs FR-001–013, TR-001–007, SW-001–
 - Maximum main-loop service interval, timing margins and timeout values for the target protocol.
 - RX ring capacity and whether circular RX DMA ships in the initial adapter release or a follow-up; TX IT and DMA are both v1 commitments.
 - MIT copyright holder and standalone LICENSE file.
-- Final public header types, instance representation, event bit definitions and build system.
+- Transport header types, transport event definitions, build system and implementation review.
 
 ## References
 

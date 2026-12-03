@@ -6,7 +6,7 @@ A portable embedded C driver project for the Texas Instruments THVD1450 half-dup
 ![Interface](https://img.shields.io/badge/interface-RS--485-blue)
 ![Status](https://img.shields.io/badge/status-in%20development-orange)
 
-> **Project status:** Initial development. The driver API, platform adapters, and tests are not yet implemented. No production-ready release is available.
+> **Project status:** Initial development. The core C11 header contract is published; implementation, transport, platform adapters and tests are not yet available. No production-ready release is available.
 
 ## Overview
 
@@ -96,17 +96,19 @@ Application / protocol (e.g. Modbus RTU)
 - **Platform layer:** GPIO operations, UART integration, and timing primitives supplied by the target MCU.
 - **Protocol layer:** Framing, CRC, addressing, and bus arbitration remain outside the driver core.
 
-The core is intended to avoid dynamic memory allocation and vendor-specific dependencies. The final API and execution model will be defined during implementation.
+The core is intended to avoid dynamic memory allocation and vendor-specific dependencies. The execution model is C11, bare-metal and non-blocking, with an owner-context state machine and ISR-produced UART events. The first target is STM32G0B1CBT6; IT and DMA TX are planned.
 
 ## Planned repository structure
 
 ```text
 thvd1450-driver/
-├── include/
-│   ├── thvd1450.h
-│   └── thvd1450_port.h
 ├── src/
-│   └── thvd1450.c
+│   ├── thvd1450.h
+│   ├── thvd1450_port.h
+│   ├── thvd1450_config.h
+│   ├── thvd1450.c
+│   ├── thvd1450_transport.h
+│   └── thvd1450_transport.c
 ├── ports/
 ├── examples/
 ├── tests/
@@ -114,7 +116,7 @@ thvd1450-driver/
 └── README.md
 ```
 
-This is a proposed layout; directories and source files will be added as development progresses.
+The three core headers exist in src/; other source files and directories remain planned. Core headers and sources are colocated, following the DRV8701_lib style. See [architecture](docs/architecture.md) and [coding guidelines](docs/CODING_GUIDELINES.md).
 
 ## Getting started
 
@@ -128,7 +130,9 @@ Build and integration instructions will be added once the first implementation a
 ## Development roadmap
 
 - [x] Initialize repository documentation
-- [ ] Define driver requirements and public C API
+- [x] Define driver requirements and architecture
+- [x] Publish core C11 header contract
+- [ ] Review core contract and define transport API
 - [ ] Implement transceiver mode control and transition timing
 - [ ] Define and implement the platform abstraction layer
 - [ ] Add UART integration and safe transmit-to-receive turnaround
@@ -144,6 +148,6 @@ Build and integration instructions will be added once the first implementation a
 
 ## License
 
-A software license has not yet been selected.
+MIT has been selected; the standalone license text and copyright notice remain pending.
 
 This is an independent driver project and is not affiliated with or endorsed by Texas Instruments.
