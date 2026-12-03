@@ -1,0 +1,31 @@
+name: Host C11 tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    env:
+      CC: ${{ matrix.cc }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile public headers independently
+        run: |
+          set -eu
+          for h in src/*.h; do
+            printf '#include "%s"\nint main(void) { return 0; }\n' "$(basename "$h")" |
+              "$CC" -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror -Isrc -x c -fsyntax-only -
+          done
+      - name: Strict C11 and sanitizer regression suites
+        run: |
+          set -eu
+          for suite in core transport; do
+            "$CC" -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -g -Isrc src/thvd1450.c src/thvd1450_transport.c "tests/test_${suite}.c" -o "/tmp/thvd1450_${suite}"
+            "/tmp/thvd1450_${suite}"
+          done
