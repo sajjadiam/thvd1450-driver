@@ -1,0 +1,149 @@
+# THVD1450 Driver
+
+A portable embedded C driver project for the Texas Instruments THVD1450 half-duplex RS-485 transceiver.
+
+![Language](https://img.shields.io/badge/language-C-blue)
+![Interface](https://img.shields.io/badge/interface-RS--485-blue)
+![Status](https://img.shields.io/badge/status-in%20development-orange)
+
+> **Project status:** Initial development. The driver API, platform adapters, and tests are not yet implemented. No production-ready release is available.
+
+## Overview
+
+The THVD1450 converts single-ended digital signals to differential RS-485 bus signals and vice versa. It has no programmable register interface; its transmitter and receiver are controlled through the DE and active-low RE pins.
+
+This project aims to provide a lightweight, platform-independent interface for transceiver control, deterministic direction switching, and integration with MCU UART peripherals without coupling the driver core to a vendor-specific HAL.
+
+## Device specifications
+
+| Parameter | Specification |
+| --- | --- |
+| Manufacturer | Texas Instruments |
+| Device | THVD1450 |
+| Interface | Half-duplex RS-485 |
+| Supply voltage | 3.0–5.5 V |
+| Maximum signaling rate | 50 Mbps |
+| Operating ambient temperature | −40 to +125 °C |
+| Operational bus common-mode range | ±15 V |
+| Receiver input load | 1/8 unit load |
+| Bus loading limit | Up to 256 unit-load-equivalent receivers of this type |
+| Bus-pin ESD protection | ±18 kV IEC 61000-4-2 contact discharge |
+
+These are device specifications, not measured driver performance. Achievable system throughput depends on the MCU, UART configuration, bus topology, cable, and signal integrity.
+
+## Pin configuration
+
+For the THVD1450DR (SOIC-8):
+
+| Pin | Signal | Direction (relative to IC) | Function |
+| --- | --- | --- | --- |
+| 1 | R | Output | Receiver data; connect to MCU RX |
+| 2 | /RE | Input | Receiver enable, active low |
+| 3 | DE | Input | Driver enable, active high |
+| 4 | D | Input | Driver data; connect to MCU TX |
+| 5 | GND | Power | Ground |
+| 6 | A | Bus I/O | Differential bus A |
+| 7 | B | Bus I/O | Differential bus B |
+| 8 | VCC | Power | Supply |
+
+Verify logic-level compatibility between the MCU and transceiver, particularly when their supply voltages differ.
+
+## Operating modes
+
+| Mode | DE | /RE | Driver | Receiver |
+| --- | :---: | :---: | --- | --- |
+| Receive | 0 | 0 | Disabled | Enabled |
+| Transmit | 1 | 1 | Enabled | Disabled |
+| Transmit with local echo | 1 | 0 | Enabled | Enabled |
+| Standby / shutdown | 0 | 1 | Disabled | Disabled |
+
+The local echo mode requires independent control of DE and /RE. If these pins are tied together to a single direction-control GPIO, only the receive and transmit modes above are directly available.
+
+## Timing considerations
+
+The direction-control implementation must account for the following datasheet maximum switching times (Section 7.8, revision SLLSEY3E):
+
+| Transition | Condition | Maximum |
+| --- | --- | ---: |
+| Driver enable | /RE = 0 | 50 ns |
+| Driver enable | /RE = VCC | 10 µs |
+| Driver disable | Datasheet test conditions | 25 ns |
+| Receiver enable | DE = VCC | 110 ns |
+| Receiver enable | DE = 0 | 14 µs |
+| Receiver disable | Datasheet test conditions | 28 ns |
+
+The relevant enable delay depends on the actual pin transition sequence and shutdown state. GPIO and software overhead must also be considered.
+
+During transmission, DE must remain asserted until the UART has physically transmitted the final stop bit. DMA completion or a transmit-data-register-empty event alone is not sufficient. Bus turnaround and receiver readiness must be validated on the target hardware.
+
+## Proposed architecture
+
+```text
+Application / protocol (e.g. Modbus RTU)
+                  |
+          THVD1450 driver core
+                  |
+        Platform abstraction layer
+                  |
+          GPIO / UART / Timer
+                  |
+            THVD1450 IC
+                  |
+              RS-485 bus
+```
+
+- **Driver core:** Transceiver mode control, transition sequencing, and timing requirements.
+- **Platform layer:** GPIO operations, UART integration, and timing primitives supplied by the target MCU.
+- **Protocol layer:** Framing, CRC, addressing, and bus arbitration remain outside the driver core.
+
+The core is intended to avoid dynamic memory allocation and vendor-specific dependencies. The final API and execution model will be defined during implementation.
+
+## Planned repository structure
+
+```text
+thvd1450-driver/
+├── include/
+│   ├── thvd1450.h
+│   └── thvd1450_port.h
+├── src/
+│   └── thvd1450.c
+├── ports/
+├── examples/
+├── tests/
+├── docs/
+└── README.md
+```
+
+This is a proposed layout; directories and source files will be added as development progresses.
+
+## Getting started
+
+```sh
+git clone https://github.com/sajjadiam/thvd1450-driver.git
+cd thvd1450-driver
+```
+
+Build and integration instructions will be added once the first implementation and platform adapter are available.
+
+## Development roadmap
+
+- [x] Initialize repository documentation
+- [ ] Define driver requirements and public C API
+- [ ] Implement transceiver mode control and transition timing
+- [ ] Define and implement the platform abstraction layer
+- [ ] Add UART integration and safe transmit-to-receive turnaround
+- [ ] Add host-side unit tests with mocked hardware interfaces
+- [ ] Validate timing and data integrity with a logic analyzer and oscilloscope
+- [ ] Add example firmware and integration documentation
+- [ ] Select a license and prepare the first release
+
+## References
+
+- [Texas Instruments THVD1450 product page](https://www.ti.com/product/THVD1450)
+- [THVD14xx datasheet](https://www.ti.com/lit/ds/symlink/thvd1450.pdf) — design baseline: SLLSEY3E, revised May 2019; see Sections 6, 7.4, 7.8, 9.4.1, and 10.
+
+## License
+
+A software license has not yet been selected.
+
+This is an independent driver project and is not affiliated with or endorsed by Texas Instruments.
