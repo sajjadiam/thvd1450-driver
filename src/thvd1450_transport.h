@@ -2,7 +2,7 @@
  * @file thvd1450_transport.h
  * @brief Optional non-blocking byte transport layered on the THVD1450 core.
  *
- * @details Header contract only until the transport implementation is published.
+ * @details Portable owner-context transaction sequencer.
  *     One serialized owner, one TX transaction, no heap, no internal queue or protocol stack.
  * @note Every API is owner-context only. The backend ISR publishes hardware events through
  *     its own mailbox; no application callback is invoked from ISR.
@@ -135,6 +135,9 @@ typedef struct {
     uint8_t phase;
     bool terminal_pending;
     bool abort_requested;
+    bool release_started;
+    bool uart_abort_done;
+    bool fault_pending;
 } thvd1450_transport_handle_t;
 
 /**

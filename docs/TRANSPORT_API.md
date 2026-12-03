@@ -1,6 +1,6 @@
 # Asynchronous Transport API — Contract Review
 
-**Status:** Header contract published; implementation, host compilation and tests pending.
+**Status:** Initial portable implementation published; host compilation, regression tests and review pending.
 **Baseline:** [Architecture](architecture.md), [Requirements](requirements.md), [Coding guidelines](CODING_GUIDELINES.md).
 **Headers:** [transport](../src/thvd1450_transport.h), [UART port](../src/thvd1450_transport_port.h).
 
@@ -168,3 +168,7 @@ permits application reuse. RX_ACTIVITY has no TX ownership meaning.
 Core-level abort tests exist; the full transport and hardware test plan remains unexecuted. The exact STM32 backend choice (HAL, LL or CMSIS/direct
 registers), pin allocation, baud range, timer clock tolerance and RX DMA ring capacity are still
 open. No production or hardware readiness claim is made.
+
+## Implementation status
+
+The initial transport source implements the ten declared APIs. Host compilation and transport regression tests have not yet been run; do not integrate it into hardware before verification. In FAULT the portable transport stops normal service and requires explicit recovery. Pending cleanup may continue only through recovery. Periodic owner service is required even when no hardware event is pending.

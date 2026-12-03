@@ -6,7 +6,7 @@ A portable embedded C driver project for the Texas Instruments THVD1450 half-dup
 ![Interface](https://img.shields.io/badge/interface-RS--485-blue)
 ![Status](https://img.shields.io/badge/status-in%20development-orange)
 
-> **Project status:** Initial development. The portable transceiver core and host tests are implemented. The asynchronous transport header contract is published; its implementation, STM32 adapter and hardware validation remain pending. No production-ready release is available.
+> **Project status:** Initial development. The portable transceiver core and host tests are implemented. The initial asynchronous transport source is published; transport host tests, review, STM32 adapter and hardware validation remain pending. No production-ready release is available.
 
 ## Overview
 
@@ -117,7 +117,7 @@ thvd1450-driver/
 └── README.md
 ```
 
-The three core headers, thvd1450.c, host tests and two transport headers exist; transport implementation and platform files remain planned. Core headers and sources are colocated, following the DRV8701_lib style. See [architecture](docs/architecture.md) and [coding guidelines](docs/CODING_GUIDELINES.md).
+The three core headers, thvd1450.c, host tests and two transport headers exist; the initial transport source exists; platform files remain planned. Core headers and sources are colocated, following the DRV8701_lib style. See [architecture](docs/architecture.md) and [coding guidelines](docs/CODING_GUIDELINES.md).
 
 ## Getting started
 
@@ -158,4 +158,4 @@ This is an independent driver project and is not affiliated with or endorsed by 
 
 ## Asynchronous transport contract
 
-See [Transport API](docs/TRANSPORT_API.md) for generation-tagged UART events, physical TC, timeout/abort, RX acceptance and TX buffer ownership. The transport headers are declarations only; the core abort and binding metadata extension is implemented and host-tested; transport source is not implemented yet.
+See [Transport API](docs/TRANSPORT_API.md) for generation-tagged UART events, physical TC, timeout/abort, RX acceptance and TX buffer ownership. The core abort and binding metadata extension is implemented; the initial transport source is available but not yet host-compiled or validated.
