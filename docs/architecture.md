@@ -1,6 +1,6 @@
 # THVD1450 Driver — Software Architecture
 
-**Status:** Approved architectural choices; detailed API contracts proposed, core headers published; implementation and validation pending.  
+**Status:** Approved architectural choices; detailed API contracts proposed, portable core and host tests implemented; transport, adapters and hardware validation pending.  
 **Language:** ISO C11 (freestanding embedded C)  
 **Execution:** Non-blocking, bare-metal, event-driven hybrid  
 **First target:** STM32G0B1CBT6  
@@ -78,7 +78,7 @@ docs/
     architecture.md
 ```
 
-Core headers are published in flat src/ following [CODING_GUIDELINES.md](CODING_GUIDELINES.md), adapted from DRV8701_lib. Implementation, transport headers, ports and tests remain planned.
+Core headers and thvd1450.c are in flat src/ following [CODING_GUIDELINES.md](CODING_GUIDELINES.md), adapted from DRV8701_lib. Core host tests are in tests/. Transport headers and platform adapters remain planned.
 
 ## 4. Hardware control and transition planning
 
@@ -293,3 +293,7 @@ Use [requirements.md](requirements.md) IDs FR-001–013, TR-001–007, SW-001–
 3. STMicroelectronics, [STM32G0x1 reference manual](https://www.st.com/resource/en/reference_manual/rm0444-stm32g0x1-advanced-armbased-32bit-mcus-stmicroelectronics.pdf), RM0444 Rev 6, RCC, TIM2, GPIO, DMA/DMAMUX and USART (pp. 995–996, 1026–1027).
 4. STMicroelectronics, [STM32G0B1CB product documentation](https://www.st.com/en/microcontrollers-microprocessors/stm32g0b1cb.html#documentation), including ES0548 errata (review required for actual silicon revision).
 5. ISO/IEC 9899:2011, C language, unsigned integer arithmetic and memory model.
+
+## Core implementation notes
+
+The owner calls process to execute one normal GPIO step or finalize a transition. Tied release confirmation may conservatively wait for RX readiness. A fault after a successful force_release defers the terminal record until the disable guard expires; recovery remains busy until the guard and event consumption are complete. A failed force_release reports unknown bus state immediately. The port tick_max_hz must be at least the nominal 1 MHz and bound the actual frequency. The core currently has no cancellation command for an in-progress mode request: the transport design must add an explicit safe cancellation/release contract before implementing UART abort. See [host tests](../tests/README.md).

@@ -117,7 +117,7 @@ typedef struct {
     uint32_t disable_ticks;
     thvd1450_time_t guard_start_us;
     uint32_t guard_ticks;
-    uint8_t transition_step;
+    uint8_t transition_step; /**< Reserved; not used by current sequencer. */
     bool guard_active;
     bool event_pending;
 } thvd1450_handle_t;
@@ -129,7 +129,8 @@ typedef struct {
  * @param[in] port Immutable descriptor retained by reference.
  * @return OK if accepted, otherwise a validation or port error.
  * @note Validate timing, wiring and mandatory callbacks before GPIO side effects. An accepted
- *     request is not immediately RX-ready. On hardware failure latch FAULT and attempt release.
+ *     request is not immediately RX-ready. On hardware failure latch FAULT and attempt release. Continue servicing process and consume
+ *     the terminal fault event before recovery, even when init returns ERROR_PORT.
  */
 thvd1450_status_t thvd1450_init(
     thvd1450_handle_t *handle,
@@ -165,7 +166,7 @@ thvd1450_status_t thvd1450_get_state(
  * @brief API 04: Explicitly recovers a faulted instance toward RX.
  * @param[in,out] handle Faulted instance with retained valid configuration.
  * @return OK if accepted, BUSY if a previous terminal event is unread, or an error.
- * @note Re-establish safe outputs and wait for guards; never automatically resume TX.
+ * @note Also BUSY while a fault-release guard is active. Re-establish safe outputs and wait for guards; never automatically resume TX.
  *     Recovery failure leaves FAULT latched and attempts release.
  */
 thvd1450_status_t thvd1450_recover(thvd1450_handle_t *handle);

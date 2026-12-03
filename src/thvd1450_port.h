@@ -85,7 +85,7 @@ typedef struct {
 typedef struct {
     void *context; /**< Board-owned context; may be NULL if operations permit. */
     thvd1450_port_ops_t ops; /**< Immutable operation table. */
-    uint32_t tick_max_hz; /**< Upper bound on actual counter frequency, including tolerance. */
+    uint32_t tick_max_hz; /**< Upper bound on actual counter frequency, >= nominal 1 MHz. */
 } thvd1450_port_t;
 
 #endif

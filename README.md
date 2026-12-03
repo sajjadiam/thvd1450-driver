@@ -6,7 +6,7 @@ A portable embedded C driver project for the Texas Instruments THVD1450 half-dup
 ![Interface](https://img.shields.io/badge/interface-RS--485-blue)
 ![Status](https://img.shields.io/badge/status-in%20development-orange)
 
-> **Project status:** Initial development. The core C11 header contract is published; implementation, transport, platform adapters and tests are not yet available. No production-ready release is available.
+> **Project status:** Initial development. The portable transceiver core and host tests are implemented. UART transport, STM32 adapter and hardware validation remain pending. No production-ready release is available.
 
 ## Overview
 
@@ -116,7 +116,7 @@ thvd1450-driver/
 └── README.md
 ```
 
-The three core headers exist in src/; other source files and directories remain planned. Core headers and sources are colocated, following the DRV8701_lib style. See [architecture](docs/architecture.md) and [coding guidelines](docs/CODING_GUIDELINES.md).
+The three core headers, thvd1450.c and host tests exist; transport and platform files remain planned. Core headers and sources are colocated, following the DRV8701_lib style. See [architecture](docs/architecture.md) and [coding guidelines](docs/CODING_GUIDELINES.md).
 
 ## Getting started
 
@@ -125,7 +125,7 @@ git clone https://github.com/sajjadiam/thvd1450-driver.git
 cd thvd1450-driver
 ```
 
-Build and integration instructions will be added once the first implementation and platform adapter are available.
+Run the portable core host tests as documented in [tests/README.md](tests/README.md). STM32 integration instructions will follow the adapter implementation.
 
 ## Development roadmap
 
@@ -133,10 +133,11 @@ Build and integration instructions will be added once the first implementation a
 - [x] Define driver requirements and architecture
 - [x] Publish core C11 header contract
 - [ ] Review core contract and define transport API
-- [ ] Implement transceiver mode control and transition timing
+- [x] Implement transceiver mode control and transition timing
 - [ ] Define and implement the platform abstraction layer
 - [ ] Add UART integration and safe transmit-to-receive turnaround
-- [ ] Add host-side unit tests with mocked hardware interfaces
+- [x] Add core host-side unit tests with mocked hardware interfaces
+- [ ] Add transport and adapter tests
 - [ ] Validate timing and data integrity with a logic analyzer and oscilloscope
 - [ ] Add example firmware and integration documentation
 - [ ] Select a license and prepare the first release
