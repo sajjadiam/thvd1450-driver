@@ -81,6 +81,13 @@ typedef struct {
     thvd1450_timing_t timing; /**< Physical minimum delays; not raw tick counts. */
 } thvd1450_config_t;
 
+/** @brief Read-only metadata for an exclusive transport binding. */
+typedef struct {
+    const thvd1450_port_t *port; /**< Exact retained GPIO/time port descriptor. */
+    thvd1450_control_t control; /**< Configured wiring profile. */
+    bool event_pending; /**< True if a committed core terminal event awaits consumption. */
+} thvd1450_binding_info_t;
+
 /** @brief Snapshot separating requested, commanded and ready state. */
 typedef struct {
     thvd1450_state_t state; /**< Current lifecycle. */
@@ -117,7 +124,7 @@ typedef struct {
     uint32_t disable_ticks;
     thvd1450_time_t guard_start_us;
     uint32_t guard_ticks;
-    uint8_t transition_step; /**< Reserved; not used by current sequencer. */
+    uint8_t transition_step; /**< Private normal/abort transition phase. */
     bool guard_active;
     bool event_pending;
 } thvd1450_handle_t;
@@ -198,6 +205,32 @@ bool thvd1450_has_pending(const thvd1450_handle_t *handle);
 thvd1450_status_t thvd1450_next_deadline(
     const thvd1450_handle_t *handle,
     thvd1450_time_t *deadline_us
+);
+
+/**
+ * @brief API 09: Supersedes any uncommitted mode transition with an emergency RX request.
+ * @param[in,out] handle Initialized instance.
+ * @return OK if accepted; BUSY for unread terminal event or pending fault-release guard;
+ *     INVALID_STATE for a settled FAULT; ERROR_PORT if immediate release fails.
+ * @note Calls force_release in this owner call, then waits for disable and RX guards in
+ *     process. Repeated calls during the abort sequence are idempotent and do not restart guards.
+ *     The superseded in-flight mode has no separate terminal event. The replacement produces
+ *     MODE_READY for RX or FAULT. Previously committed events must first be consumed.
+ * @warning May truncate a UART frame. This function is not ISR-safe and does not stop UART/DMA.
+ *     After a port failure, service the fault guard/event and use explicit recover.
+ */
+thvd1450_status_t thvd1450_abort_to_rx(thvd1450_handle_t *handle);
+
+/**
+ * @brief API 10: Copies binding metadata without accessing or mutating hardware.
+ * @param[in] handle Initialized instance.
+ * @param[out] info Destination for port identity, wiring profile and event occupancy.
+ * @return OK, INVALID_ARG or NOT_INITIALIZED.
+ * @note The caller remains responsible for exclusive ownership. No event is consumed.
+ */
+thvd1450_status_t thvd1450_get_binding_info(
+    const thvd1450_handle_t *handle,
+    thvd1450_binding_info_t *info
 );
 
 /**

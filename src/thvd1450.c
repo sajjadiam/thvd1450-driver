@@ -2,6 +2,13 @@
 #include "thvd1450.h"
 #include <stddef.h>
 
+/* Internal transition phases; normal transitions are derived from pin state. */
+enum {
+    THVD1450_STEP_NORMAL = 0,
+    THVD1450_STEP_ABORT_RELEASE,
+    THVD1450_STEP_ABORT_RX
+};
+
 /* Convert a physical minimum to ticks, including one tick of phase uncertainty. */
 static bool thvd1450_guard_ticks(uint32_t us, uint32_t hz, uint32_t *ticks)
 {
@@ -55,18 +62,14 @@ static void thvd1450_publish(thvd1450_handle_t *handle, thvd1450_event_type_t ty
     handle->event_pending = true;
 }
 
-/* Latch port failure and attempt immediate release; publish after its guard. */
-static void thvd1450_fault(thvd1450_handle_t *handle)
+/* Attempt release without relying on possibly stale commanded pin levels. */
+static bool thvd1450_begin_release(thvd1450_handle_t *handle)
 {
-    handle->snapshot.state = THVD1450_STATE_FAULT;
-    handle->snapshot.ready_valid = false;
     handle->snapshot.pins.known = false;
     handle->snapshot.release_confirmed = false;
-    handle->snapshot.last_error = THVD1450_ERROR_PORT;
     handle->guard_active = false;
     if (handle->port->ops.force_release(handle->port->context) != THVD1450_PORT_OK) {
-        thvd1450_publish(handle, THVD1450_EVENT_FAULT);
-        return;
+        return false;
     }
     handle->snapshot.pins.de = false;
     if (handle->config.control != THVD1450_CTRL_INDEPENDENT) {
@@ -74,11 +77,31 @@ static void thvd1450_fault(thvd1450_handle_t *handle)
         handle->snapshot.pins.known = true;
     }
     thvd1450_arm(handle, handle->disable_ticks);
+    return true;
+}
+
+/* Latch failure without claiming any unverified bus release. */
+static void thvd1450_latch_fault(thvd1450_handle_t *handle)
+{
+    handle->snapshot.state = THVD1450_STATE_FAULT;
+    handle->snapshot.ready_valid = false;
+    handle->snapshot.last_error = THVD1450_ERROR_PORT;
+    handle->transition_step = THVD1450_STEP_NORMAL;
+}
+
+/* Latch port failure and attempt immediate release; publish after its guard. */
+static void thvd1450_fault(thvd1450_handle_t *handle)
+{
+    thvd1450_latch_fault(handle);
+    if (!thvd1450_begin_release(handle)) {
+        thvd1450_publish(handle, THVD1450_EVENT_FAULT);
+    }
 }
 
 /* Initialize or recover toward RX without enabling the driver. */
 static thvd1450_status_t thvd1450_safe_rx(thvd1450_handle_t *handle)
 {
+    handle->transition_step = THVD1450_STEP_NORMAL;
     handle->snapshot = (thvd1450_snapshot_t){
         .state = THVD1450_STATE_TRANSITIONING,
         .requested_mode = THVD1450_MODE_RX
@@ -133,6 +156,7 @@ static bool thvd1450_valid_port(thvd1450_control_t control, const thvd1450_port_
 /* Mark a requested mode usable only after all guards have elapsed. */
 static void thvd1450_ready(thvd1450_handle_t *handle)
 {
+    handle->transition_step = THVD1450_STEP_NORMAL;
     handle->snapshot.state = THVD1450_STATE_READY;
     handle->snapshot.ready_mode = handle->snapshot.requested_mode;
     handle->snapshot.ready_valid = true;
@@ -302,6 +326,62 @@ thvd1450_status_t thvd1450_next_deadline(
 }
 
 /* =========================================================================
+ * API 09: thvd1450_abort_to_rx
+ * ========================================================================= */
+thvd1450_status_t thvd1450_abort_to_rx(thvd1450_handle_t *handle)
+{
+    if (handle == NULL) {
+        return THVD1450_ERROR_INVALID_ARG;
+    }
+    if (handle->snapshot.state == THVD1450_STATE_UNINITIALIZED) {
+        return THVD1450_ERROR_NOT_INITIALIZED;
+    }
+    if (handle->event_pending ||
+        (handle->snapshot.state == THVD1450_STATE_FAULT && handle->guard_active)) {
+        return THVD1450_ERROR_BUSY;
+    }
+    if (handle->snapshot.state == THVD1450_STATE_FAULT) {
+        return THVD1450_ERROR_INVALID_STATE;
+    }
+    if (handle->transition_step != THVD1450_STEP_NORMAL) {
+        return THVD1450_OK;
+    }
+    handle->snapshot.state = THVD1450_STATE_TRANSITIONING;
+    handle->snapshot.requested_mode = THVD1450_MODE_RX;
+    handle->snapshot.ready_valid = false;
+    handle->snapshot.last_error = THVD1450_OK;
+    handle->transition_step = THVD1450_STEP_ABORT_RELEASE;
+    if (!thvd1450_begin_release(handle)) {
+        thvd1450_latch_fault(handle);
+        thvd1450_publish(handle, THVD1450_EVENT_FAULT);
+        return THVD1450_ERROR_PORT;
+    }
+    return THVD1450_OK;
+}
+
+/* =========================================================================
+ * API 10: thvd1450_get_binding_info
+ * ========================================================================= */
+thvd1450_status_t thvd1450_get_binding_info(
+    const thvd1450_handle_t *handle,
+    thvd1450_binding_info_t *info
+)
+{
+    if (handle == NULL || info == NULL) {
+        return THVD1450_ERROR_INVALID_ARG;
+    }
+    if (handle->snapshot.state == THVD1450_STATE_UNINITIALIZED) {
+        return THVD1450_ERROR_NOT_INITIALIZED;
+    }
+    *info = (thvd1450_binding_info_t){
+        .port = handle->port,
+        .control = handle->config.control,
+        .event_pending = handle->event_pending
+    };
+    return THVD1450_OK;
+}
+
+/* =========================================================================
  * API 08: thvd1450_process
  * ========================================================================= */
 
@@ -377,6 +457,14 @@ void thvd1450_process(thvd1450_handle_t *handle)
         }
         if (handle->snapshot.state == THVD1450_STATE_FAULT) {
             thvd1450_publish(handle, THVD1450_EVENT_FAULT);
+            return;
+        }
+        if (handle->transition_step == THVD1450_STEP_ABORT_RELEASE) {
+            /* DE is already inactive; restore RX without re-entering the cancelled path. */
+            if (thvd1450_safe_rx(handle) == THVD1450_OK) {
+                handle->transition_step = THVD1450_STEP_ABORT_RX;
+                handle->snapshot.release_confirmed = true;
+            }
             return;
         }
     }

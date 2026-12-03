@@ -219,6 +219,8 @@ Proposed public operations:
 | thvd1450_take_event | Consume retained core terminal event |
 | thvd1450_has_pending | Immediate work or unread event |
 | thvd1450_next_deadline | External scheduling hint |
+| thvd1450_abort_to_rx | Supersede pending mode and immediately initiate release |
+| thvd1450_get_binding_info | Read-only binding metadata |
 | thvd1450_transport_init | Bind a configured UART port and exclusive core |
 | thvd1450_transport_send | Accept one buffer, length and timeout; no copy |
 | thvd1450_transport_process | Advance transport and its bound core |
@@ -285,7 +287,7 @@ Use [requirements.md](requirements.md) IDs FR-001–013, TR-001–007, SW-001–
 - Maximum main-loop service interval, timing margins and timeout values for the target protocol.
 - RX ring capacity and whether circular RX DMA ships in the initial adapter release or a follow-up; TX IT and DMA are both v1 commitments.
 - MIT copyright holder and standalone LICENSE file.
-- Transport implementation review, mandatory core cancellation/binding-query extension, RX ring backend and build system.
+- Transport implementation review, RX ring backend and build system.
 
 ## References
 
@@ -297,4 +299,4 @@ Use [requirements.md](requirements.md) IDs FR-001–013, TR-001–007, SW-001–
 
 ## Core implementation notes
 
-The owner calls process to execute one normal GPIO step or finalize a transition. Tied release confirmation may conservatively wait for RX readiness. A fault after a successful force_release defers the terminal record until the disable guard expires; recovery remains busy until the guard and event consumption are complete. A failed force_release reports unknown bus state immediately. The port tick_max_hz must be at least the nominal 1 MHz and bound the actual frequency. The core currently has no cancellation command for an in-progress mode request: the transport design must add an explicit safe cancellation/release contract before implementing UART abort. See [host tests](../tests/README.md).
+The owner calls process to execute one normal GPIO step or finalize a transition. Tied release confirmation may conservatively wait for RX readiness. A fault after a successful force_release defers the terminal record until the disable guard expires; recovery remains busy until the guard and event consumption are complete. A failed force_release reports unknown bus state immediately. The port tick_max_hz must be at least the nominal 1 MHz and bound the actual frequency. The core now implements abort_to_rx (API 09), which supersedes uncommitted mode transitions, releases DE immediately in owner context, waits disable/RX guards and prevents restart of cancelled TX. get_binding_info (API 10) exposes port identity, control profile and event occupancy. The transport must independently stop UART/DMA and confirm buffer quiescence. See TRANSPORT_API.md §3. See [host tests](../tests/README.md).

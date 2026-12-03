@@ -134,7 +134,7 @@ Run the portable core host tests as documented in [tests/README.md](tests/README
 - [x] Define driver requirements and architecture
 - [x] Publish core C11 header contract
 - [x] Define asynchronous transport API contract
-- [ ] Implement and test mandatory core cancellation/binding query extension
+- [x] Implement and test core cancellation/binding query extension
 - [ ] Implement and test asynchronous transport
 - [x] Implement transceiver mode control and transition timing
 - [ ] Define and implement the platform abstraction layer
@@ -158,4 +158,4 @@ This is an independent driver project and is not affiliated with or endorsed by 
 
 ## Asynchronous transport contract
 
-See [Transport API](docs/TRANSPORT_API.md) for generation-tagged UART events, physical TC, timeout/abort, RX acceptance and TX buffer ownership. The transport headers are declarations only; the required core abort extension and transport source are not implemented yet.
+See [Transport API](docs/TRANSPORT_API.md) for generation-tagged UART events, physical TC, timeout/abort, RX acceptance and TX buffer ownership. The transport headers are declarations only; the core abort and binding metadata extension is implemented and host-tested; transport source is not implemented yet.

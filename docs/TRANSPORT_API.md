@@ -14,7 +14,7 @@ No UART type, HAL handle, DMA register, scheduler, or MCU-specific identifier en
 The application initializes the transceiver core, waits for RX-ready, consumes its terminal event,
 then binds a fresh transport instance to that core and a preconfigured UART backend. The exact core
 GPIO/time descriptor is supplied as clock_port. Validate descriptor identity and supported TX mode
-without changing GPIO; a small core query API may be needed to avoid accessing private core storage.
+without changing GPIO; use thvd1450_get_binding_info to avoid accessing private core storage.
 The transport exclusively owns core operations and the UART after successful binding. The v1 binding
 is static for the device lifetime; no implicit rebinding or deinit is offered.
 
@@ -56,39 +56,29 @@ PENDING operations are retried idempotently on later service. BUSY has no side e
 leave hardware active. In particular start_tx may return ERROR after partial hardware arming, so
 cleanup must run even though start did not report success. start_tx never returns PENDING.
 
-## 3. Mandatory core extension before transport implementation
+## 3. Implemented core extension for transport
 
-The existing core cannot cancel a TRANSITIONING mode request. Waiting for its normal transition
-would allow a pending DE assertion to occur after cancellation. Do not implement abort by simply
-requesting RX or manipulating the private core fields from transport.
+The core exports API 09 thvd1450_abort_to_rx and API 10 thvd1450_get_binding_info.
+Existing API numbers 01–08 are preserved; process (08) remains physically last.
 
-Proposed additive API: thvd1450_abort_to_rx(handle), owner context only. Preserve existing
-API 01–08 numbers; append new API before the final process implementation section while retaining
-its original API 08 label. Final header/API number to be assigned during core extension.
+- Consume a committed core event before cancellation; no normal process step may run between
+  the drain and abort request. An unread event causes BUSY without a write.
+- Abort supersedes an uncommitted mode request and calls force_release immediately in the owner
+  context. It then waits for the disable guard, restores RX through init_safe, and waits for
+  the maximum RX/disable guard. No normal TX step survives cancellation.
+- Repeated aborts during either cancellation guard return OK without new GPIO writes or
+  restarting timers. The replacement request publishes MODE_READY for RX or FAULT; the
+  superseded request has no separate terminal event.
+- Failed immediate release latches FAULT and publishes unknown release evidence. A failed
+  RX restoration uses the core fault-release path. A settled FAULT requires explicit recover;
+  service the fault-release guard and consume its event first.
+- thvd1450_get_binding_info returns the retained clock/GPIO descriptor, control profile and
+  event-slot occupancy without hardware access. Transport never accesses private core fields.
+- Abort never cancels UART/DMA itself; the transport must stop UART sources and independently
+  establish TX-buffer quiescence. It must not wait for UART quiescence before initiating release.
 
-Contract to implement and test:
-- If a terminal event is unread, the owner first consumes it; transport owns and drains the one
-  core slot before initiating cancellation. No normal process step may run between that drain and
-  the abort request. This is bounded and does not wait for any timer.
-- Cancel an outstanding normal mode sequence, invalidate readiness and prevent further DE
-  assertion. Call the existing port force_release immediately in this owner call, even if an
-  enable or disable guard is active. No UART wait precedes release.
-- After successful force_release, wait the disable guard, then establish safe RX using init_safe
-  and wait the maximum applicable RX/disable guards. In independent wiring, nRE may be unknown
-  after force_release; init_safe must restore it without asserting DE.
-- A successful abort publishes one new terminal cancellation-to-RX outcome, explicitly associated
-  with the replacement RX request. The cancelled in-flight request is superseded, not reported
-  as successful; this exception to normal terminal accounting must be documented. An already
-  committed earlier terminal record must be consumed, not silently overwritten.
-- If release or safe RX initialization fails, latch FAULT, retain conservative release evidence
-  and report failure; explicit recovery is required. Transport may retry bounded recovery using
-  the ordinary core recover contract only after fault event/guard servicing.
-- In FAULT with a release guard already pending, service that guard without executing any normal
-  mode step. If fault release failed, explicit safe recovery/release must be attempted during
-  transport cleanup. No failed GPIO operation is interpreted as a known released bus.
-
-The current core is not modified in this design increment. Both the new cancellation API and a
-read-only core binding/capability query are implementation prerequisites, not available symbols.
+Host tests exercise the core cancellation path (63 checkpoints); complete AT-003 still
+requires transport integration tests. See [core tests](../tests/README.md).
 
 ## 4. Timeout, abort and competing events
 
@@ -175,6 +165,6 @@ permits application reuse. RX_ACTIVITY has no TX ownership meaning.
 | AT-009 | Two instances and invalid requests | No cross-instance mutation; rejected request has no side effects |
 | AT-010 | Host compilation and target HIL | Strict C11 headers/implementation; measured turnaround, first/last bits and IRQ latency |
 
-These tests are planned, not executed. The exact STM32 backend choice (HAL, LL or CMSIS/direct
+Core-level abort tests exist; the full transport and hardware test plan remains unexecuted. The exact STM32 backend choice (HAL, LL or CMSIS/direct
 registers), pin allocation, baud range, timer clock tolerance and RX DMA ring capacity are still
 open. No production or hardware readiness claim is made.

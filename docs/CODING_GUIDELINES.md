@@ -33,7 +33,7 @@
 - Document public types, enums, macros, functions and callback contracts with Doxygen in headers.
 - Use concise one-line comments for obvious declarations; otherwise describe parameters, return values, state, units, timing, ownership, context and limitations.
 - Every static function in a .c file needs a short purpose comment. Do not duplicate header Doxygen in implementations.
-- Stable numbered API sections follow header order, using the DRV8701/AS608 pattern:
+- Stable numbered API sections follow header order, using the DRV8701/AS608 pattern. Preserve existing API IDs when extending an interface; core process retains API 08 and stays last after the added APIs 09–10:
 
 ```c
 /* =========================================================================

@@ -25,6 +25,7 @@ typedef struct {
      * @return Operation outcome.
      * @note Set inactive output latch before enabling GPIO output. For independent wiring,
      *     establish DE low before nRE low; for tied wiring establish DIR low.
+     *     If DE is already inactive, preserve that condition throughout the entire operation.
      * @warning Board reset/boot bias and exclusive hardware allocation are integrator duties.
      *     Must remain callable for explicit recovery after a failed initialization or write.
      */

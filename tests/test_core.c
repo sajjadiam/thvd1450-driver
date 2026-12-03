@@ -14,6 +14,7 @@ typedef struct {
     bool de;
     bool nre;
     char trace[16];
+    thvd1450_control_t control;
 } mock_t;
 
 /* Record an attempted physical edge; a failed write may have side effects. */
@@ -69,7 +70,9 @@ static thvd1450_port_status_t mock_release(void *ctx)
         return THVD1450_PORT_ERROR;
     }
     m->de = false;
-    m->nre = false;
+    if (m->control != THVD1450_CTRL_INDEPENDENT) {
+        m->nre = false;
+    }
     return THVD1450_PORT_OK;
 }
 
@@ -82,6 +85,7 @@ static uint32_t mock_now(void *ctx)
 /* Expose only callbacks available in each physical wiring profile. */
 static thvd1450_port_t make_port(mock_t *m, thvd1450_control_t control)
 {
+    m->control = control;
     return (thvd1450_port_t){
         .context = m,
         .ops = { mock_init, control == THVD1450_CTRL_TIED ? mock_dir : NULL,
@@ -280,12 +284,175 @@ static void test_instances(void)
     check_mode(&y, &b, THVD1450_MODE_TX_ECHO);
 }
 
+/* Advance exactly one eligible owner step, including an expired guard if present. */
+static void service_step(thvd1450_handle_t *h, mock_t *m)
+{
+    uint32_t deadline;
+    if (thvd1450_next_deadline(h, &deadline) == THVD1450_OK) {
+        m->now = deadline;
+    }
+    thvd1450_process(h);
+}
+
+/* Confirm immediate release, idempotency and separate disable/RX guards. */
+static void check_abort(thvd1450_handle_t *h, mock_t *m)
+{
+    const unsigned writes = m->writes;
+    const unsigned releases = m->releases;
+    const bool nre = m->nre;
+    thvd1450_time_t deadline;
+    assert(thvd1450_abort_to_rx(h) == THVD1450_OK);
+    assert(m->releases == releases + 1U && !m->de && m->writes == writes);
+    assert(!h->snapshot.ready_valid && !h->snapshot.release_confirmed);
+    assert(h->snapshot.requested_mode == THVD1450_MODE_RX);
+    if (m->control == THVD1450_CTRL_INDEPENDENT) {
+        assert(!h->snapshot.pins.known && m->nre == nre);
+    }
+    assert(thvd1450_next_deadline(h, &deadline) == THVD1450_OK);
+    assert((uint32_t)(deadline - m->now) == 2U);
+    assert(thvd1450_abort_to_rx(h) == THVD1450_OK && m->releases == releases + 1U);
+    assert(thvd1450_request_mode(h, THVD1450_MODE_RX) == THVD1450_ERROR_BUSY);
+    m->now = deadline - 1U;
+    thvd1450_process(h);
+    assert(m->writes == writes && !h->event_pending);
+    m->now = deadline;
+    thvd1450_process(h);
+    assert(m->writes == writes + 1U && m->trace[writes] == 'I');
+    assert(!m->de && !m->nre && h->snapshot.release_confirmed);
+    assert(thvd1450_next_deadline(h, &deadline) == THVD1450_OK);
+    assert((uint32_t)(deadline - m->now) == 15U);
+    assert(thvd1450_abort_to_rx(h) == THVD1450_OK && m->releases == releases + 1U);
+    const thvd1450_event_t e = finish(h, m);
+    assert(e.type == THVD1450_EVENT_MODE_READY && e.mode == THVD1450_MODE_RX);
+    assert(e.release_confirmed && e.status == THVD1450_OK);
+    check_mode(h, m, THVD1450_MODE_RX);
+}
+
+/* Cancel every legal transition at all distinct pre-commit service boundaries. */
+static unsigned test_abort_pair(thvd1450_control_t c, unsigned from, unsigned to)
+{
+    unsigned cuts = 0U;
+    for (unsigned cut = 0U; cut < 4U; ++cut) {
+        mock_t m = {.now = UINT32_MAX - 5U};
+        thvd1450_handle_t h = {0};
+        const thvd1450_port_t p = make_port(&m, c);
+        const thvd1450_config_t cfg = make_config(c);
+        assert(thvd1450_init(&h, &cfg, &p) == THVD1450_OK);
+        (void)finish(&h, &m);
+        assert(thvd1450_request_mode(&h, (thvd1450_mode_t)from) == THVD1450_OK);
+        (void)finish(&h, &m);
+        assert(thvd1450_request_mode(&h, (thvd1450_mode_t)to) == THVD1450_OK);
+        for (unsigned i = 0U; i < cut && !h.event_pending; ++i) {
+            service_step(&h, &m);
+        }
+        if (h.event_pending) {
+            const unsigned releases = m.releases;
+            assert(thvd1450_abort_to_rx(&h) == THVD1450_ERROR_BUSY);
+            assert(m.releases == releases);
+            (void)finish(&h, &m);
+            check_abort(&h, &m);
+            ++cuts;
+            break;
+        }
+        check_abort(&h, &m);
+        ++cuts;
+    }
+    return cuts;
+}
+
+/* Exercise cancellation in all wiring profiles, including initialization. */
+static void test_abort_matrix(void)
+{
+    unsigned cuts = 0U;
+    for (unsigned c = 0U; c < 3U; ++c) {
+        mock_t m = {.now = UINT32_MAX - 5U};
+        thvd1450_handle_t h = {0};
+        const thvd1450_port_t p = make_port(&m, (thvd1450_control_t)c);
+        const thvd1450_config_t cfg = make_config((thvd1450_control_t)c);
+        assert(thvd1450_init(&h, &cfg, &p) == THVD1450_OK);
+        check_abort(&h, &m);
+        ++cuts;
+        for (unsigned from = 0U; from < 4U; ++from) {
+            for (unsigned to = 0U; to < 4U; ++to) {
+                if (supported((thvd1450_control_t)c, from) &&
+                    supported((thvd1450_control_t)c, to)) {
+                    cuts += test_abort_pair((thvd1450_control_t)c, from, to);
+                }
+            }
+        }
+    }
+    assert(cuts == 63U);
+    printf("abort checkpoints: %u\n", cuts);
+}
+
+/* Test release failure, RX-restore failure and recovery without silent success. */
+static void test_abort_failures(void)
+{
+    mock_t m = {0};
+    thvd1450_handle_t h = {0};
+    const thvd1450_port_t p = make_port(&m, THVD1450_CTRL_TIED);
+    const thvd1450_config_t cfg = make_config(THVD1450_CTRL_TIED);
+    assert(thvd1450_init(&h, &cfg, &p) == THVD1450_OK);
+    (void)finish(&h, &m);
+    assert(thvd1450_request_mode(&h, THVD1450_MODE_TX) == THVD1450_OK);
+    service_step(&h, &m);
+    m.fail_release = true;
+    assert(thvd1450_abort_to_rx(&h) == THVD1450_ERROR_PORT);
+    assert(m.releases == 1U && m.de && !h.snapshot.release_confirmed);
+    assert(thvd1450_abort_to_rx(&h) == THVD1450_ERROR_BUSY);
+    thvd1450_event_t e = finish(&h, &m);
+    assert(e.type == THVD1450_EVENT_FAULT && !e.release_confirmed);
+    assert(thvd1450_abort_to_rx(&h) == THVD1450_ERROR_INVALID_STATE);
+    m.fail_release = false;
+    assert(thvd1450_recover(&h) == THVD1450_OK);
+    (void)finish(&h, &m);
+    assert(thvd1450_request_mode(&h, THVD1450_MODE_TX) == THVD1450_OK);
+    (void)finish(&h, &m);
+    assert(thvd1450_abort_to_rx(&h) == THVD1450_OK);
+    m.fail_at = m.writes + 1U;
+    service_step(&h, &m);
+    assert(h.snapshot.state == THVD1450_STATE_FAULT && m.releases == 3U);
+    assert(!h.snapshot.release_confirmed && !h.snapshot.ready_valid);
+    assert(thvd1450_recover(&h) == THVD1450_ERROR_BUSY);
+    e = finish(&h, &m);
+    assert(e.type == THVD1450_EVENT_FAULT && e.release_confirmed);
+    assert(thvd1450_recover(&h) == THVD1450_OK);
+    (void)finish(&h, &m);
+    check_mode(&h, &m, THVD1450_MODE_RX);
+}
+
+/* Check the read-only binding query and event ownership without private-state access. */
+static void test_binding_info(void)
+{
+    mock_t m = {0};
+    thvd1450_handle_t h = {0};
+    const thvd1450_port_t p = make_port(&m, THVD1450_CTRL_INDEPENDENT);
+    const thvd1450_config_t cfg = make_config(THVD1450_CTRL_INDEPENDENT);
+    thvd1450_binding_info_t info = {0};
+    assert(thvd1450_abort_to_rx(NULL) == THVD1450_ERROR_INVALID_ARG);
+    assert(thvd1450_abort_to_rx(&h) == THVD1450_ERROR_NOT_INITIALIZED);
+    assert(thvd1450_get_binding_info(NULL, &info) == THVD1450_ERROR_INVALID_ARG);
+    assert(thvd1450_get_binding_info(&h, NULL) == THVD1450_ERROR_INVALID_ARG);
+    assert(thvd1450_get_binding_info(&h, &info) == THVD1450_ERROR_NOT_INITIALIZED);
+    assert(thvd1450_init(&h, &cfg, &p) == THVD1450_OK);
+    assert(thvd1450_get_binding_info(&h, &info) == THVD1450_OK);
+    assert(info.port == &p && info.control == THVD1450_CTRL_INDEPENDENT && !info.event_pending);
+    service_step(&h, &m);
+    assert(thvd1450_get_binding_info(&h, &info) == THVD1450_OK && info.event_pending);
+    (void)finish(&h, &m);
+    assert(thvd1450_get_binding_info(&h, &info) == THVD1450_OK && !info.event_pending);
+    assert(m.writes == 1U && m.releases == 0U);
+}
+
 int main(void)
 {
     test_pairs();
     test_faults();
     test_validation();
     test_instances();
+    test_abort_matrix();
+    test_abort_failures();
+    test_binding_info();
     puts("THVD1450 core tests passed");
     return 0;
 }
