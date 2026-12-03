@@ -6,7 +6,7 @@ A portable embedded C driver project for the Texas Instruments THVD1450 half-dup
 ![Interface](https://img.shields.io/badge/interface-RS--485-blue)
 ![Status](https://img.shields.io/badge/status-in%20development-orange)
 
-> **Project status:** Initial development. The portable transceiver core and host tests are implemented. UART transport, STM32 adapter and hardware validation remain pending. No production-ready release is available.
+> **Project status:** Initial development. The portable transceiver core and host tests are implemented. The asynchronous transport header contract is published; its implementation, STM32 adapter and hardware validation remain pending. No production-ready release is available.
 
 ## Overview
 
@@ -108,6 +108,7 @@ thvd1450-driver/
 │   ├── thvd1450_config.h
 │   ├── thvd1450.c
 │   ├── thvd1450_transport.h
+│   ├── thvd1450_transport_port.h
 │   └── thvd1450_transport.c
 ├── ports/
 ├── examples/
@@ -116,7 +117,7 @@ thvd1450-driver/
 └── README.md
 ```
 
-The three core headers, thvd1450.c and host tests exist; transport and platform files remain planned. Core headers and sources are colocated, following the DRV8701_lib style. See [architecture](docs/architecture.md) and [coding guidelines](docs/CODING_GUIDELINES.md).
+The three core headers, thvd1450.c, host tests and two transport headers exist; transport implementation and platform files remain planned. Core headers and sources are colocated, following the DRV8701_lib style. See [architecture](docs/architecture.md) and [coding guidelines](docs/CODING_GUIDELINES.md).
 
 ## Getting started
 
@@ -132,7 +133,9 @@ Run the portable core host tests as documented in [tests/README.md](tests/README
 - [x] Initialize repository documentation
 - [x] Define driver requirements and architecture
 - [x] Publish core C11 header contract
-- [ ] Review core contract and define transport API
+- [x] Define asynchronous transport API contract
+- [ ] Implement and test mandatory core cancellation/binding query extension
+- [ ] Implement and test asynchronous transport
 - [x] Implement transceiver mode control and transition timing
 - [ ] Define and implement the platform abstraction layer
 - [ ] Add UART integration and safe transmit-to-receive turnaround
@@ -152,3 +155,7 @@ Run the portable core host tests as documented in [tests/README.md](tests/README
 MIT has been selected; the standalone license text and copyright notice remain pending.
 
 This is an independent driver project and is not affiliated with or endorsed by Texas Instruments.
+
+## Asynchronous transport contract
+
+See [Transport API](docs/TRANSPORT_API.md) for generation-tagged UART events, physical TC, timeout/abort, RX acceptance and TX buffer ownership. The transport headers are declarations only; the required core abort extension and transport source are not implemented yet.

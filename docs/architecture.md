@@ -1,6 +1,6 @@
 # THVD1450 Driver — Software Architecture
 
-**Status:** Approved architectural choices; detailed API contracts proposed, portable core and host tests implemented; transport, adapters and hardware validation pending.  
+**Status:** Approved architectural choices; detailed API contracts proposed, portable core and host tests implemented; transport header contract published; transport implementation, adapters and hardware validation pending.  
 **Language:** ISO C11 (freestanding embedded C)  
 **Execution:** Non-blocking, bare-metal, event-driven hybrid  
 **First target:** STM32G0B1CBT6  
@@ -61,6 +61,7 @@ src/
     thvd1450_config.h
     thvd1450.c
     thvd1450_transport.h
+    thvd1450_transport_port.h
     thvd1450_transport.c
 ports/
     stm32g0/
@@ -78,7 +79,7 @@ docs/
     architecture.md
 ```
 
-Core headers and thvd1450.c are in flat src/ following [CODING_GUIDELINES.md](CODING_GUIDELINES.md), adapted from DRV8701_lib. Core host tests are in tests/. Transport headers and platform adapters remain planned.
+Core headers and thvd1450.c are in flat src/ following [CODING_GUIDELINES.md](CODING_GUIDELINES.md), adapted from DRV8701_lib. Core host tests are in tests/. Transport headers are published; implementation and platform adapters remain planned. See [Transport API contract](TRANSPORT_API.md).
 
 ## 4. Hardware control and transition planning
 
@@ -187,7 +188,7 @@ The main loop calls process periodically; each call performs a bounded number of
 
 ## 7. Port and public API contracts (proposed)
 
-The published core headers in src/ are the current declaration contract. The following earlier sketch is superseded by thvd1450_port.h: separate port status, operation table, init_safe, force_release and maximum tick frequency. UART signatures remain proposed.
+The published core headers in src/ are the current declaration contract. The following earlier sketch is superseded by thvd1450_port.h: separate port status, operation table, init_safe, force_release and maximum tick frequency. UART header declarations are now published in src/thvd1450_transport.h and src/thvd1450_transport_port.h; the detailed behavioral contract is in [TRANSPORT_API.md](TRANSPORT_API.md) and supersedes the earlier provisional transport sketch where necessary.
 
 See [thvd1450_port.h](../src/thvd1450_port.h) for the actual port declarations.
 
@@ -275,7 +276,7 @@ The board designer must confirm pin mux, USART instance, DMA/DMAMUX channel allo
 | STM32 hardware tests | GPIO power-up, DE/nRE, D/R, differential A-B waveforms; first/last bit integrity, receiver readiness, turnaround and interrupt jitter |
 | Release gate | Measured supported baud range and turnaround; documented clock/wiring/backend configuration; no claim of untested performance |
 
-Use [requirements.md](requirements.md) IDs FR-001–013, TR-001–007, SW-001–007, HW-001–005 as traceability baseline. No tests have been executed at this stage.
+Use [requirements.md](requirements.md) IDs FR-001–013, TR-001–007, SW-001–007, HW-001–005 as traceability baseline. Core host tests exist; transport and hardware tests are not yet executed.
 
 ## 12. Outstanding decisions
 
@@ -284,7 +285,7 @@ Use [requirements.md](requirements.md) IDs FR-001–013, TR-001–007, SW-001–
 - Maximum main-loop service interval, timing margins and timeout values for the target protocol.
 - RX ring capacity and whether circular RX DMA ships in the initial adapter release or a follow-up; TX IT and DMA are both v1 commitments.
 - MIT copyright holder and standalone LICENSE file.
-- Transport header types, transport event definitions, build system and implementation review.
+- Transport implementation review, mandatory core cancellation/binding-query extension, RX ring backend and build system.
 
 ## References
 
