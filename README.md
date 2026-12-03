@@ -154,3 +154,7 @@ This is an independent driver project and is not affiliated with or endorsed by 
 ## Asynchronous transport contract
 
 See [Transport API](docs/TRANSPORT_API.md) for generation-tagged UART events, physical TC, timeout/abort, RX acceptance and TX buffer ownership. The core cancellation extension and hardened transport source have initial passing host tests; see [host verification](tests/README.md) for the precise scope and limitations.
+
+## Minimal application integration
+
+Tied wiring needs only four core callbacks. Optional transport adds six required UART callbacks; has_events and read_rx can be omitted. The transport automatically uses the core clock if clock_port is NULL. See [porting guide](docs/PORTING_GUIDE.md) and [API review](docs/API_REVIEW.md).

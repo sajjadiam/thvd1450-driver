@@ -13,7 +13,7 @@ No UART type, HAL handle, DMA register, scheduler, or MCU-specific identifier en
 
 The application initializes the transceiver core, waits for RX-ready, consumes its terminal event,
 then binds a fresh transport instance to that core and a preconfigured UART backend. The exact core
-GPIO/time descriptor is supplied as clock_port. Validate descriptor identity and supported TX mode
+GPIO/time descriptor is derived from the core when clock_port is NULL; otherwise validate its identity. Validate supported TX mode
 without changing GPIO; use thvd1450_get_binding_info to avoid accessing private core storage.
 The transport exclusively owns core operations and the UART after successful binding. The v1 binding
 is static for the device lifetime; no implicit rebinding or deinit is offered.
@@ -176,3 +176,7 @@ The hardened source implements all ten public transport APIs. The initial local 
 The transport samples hardware events again before committing success, including after RX opening. Cleanup requires successful UART retirement, independently confirmed quiescence, a safe core RX state, RX suppression/restoration and a healthy mailbox observation. The primary transaction outcome is preserved separately from cleanup failure. Core recovery is attempted at most once per cleanup episode. FAULT requires explicit recovery; no implicit retry or new TX is allowed. Unread terminal records defer owner progress until consumption; the backend must retain sticky notifications in the interim. RX reads are permitted in RX_IDLE and normal TX states, not in FAULT or cleanup. Periodic owner service remains required.
 
 See [tests/README.md](../tests/README.md) for exercised cases and remaining gaps. No target hardware integration or hardware validation is claimed.
+
+## Minimal binding
+
+The optional has_events hint may be NULL. The transport then conservatively reports pending in initialized non-fault states and relies on periodic service. read_rx remains optional. A NULL binding.clock_port resolves to the retained core clock; an explicit mismatch is rejected. No timing, error precedence or buffer-ownership rules are relaxed.

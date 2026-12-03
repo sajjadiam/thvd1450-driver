@@ -131,7 +131,7 @@ static bool thvd1450_transport_valid_uart(const thvd1450_uart_port_t *p)
 {
     return p->max_tx_length != 0U && p->ops.prepare_tx != NULL &&
         p->ops.start_tx != NULL && p->ops.take_events != NULL &&
-        p->ops.has_events != NULL && p->ops.request_abort != NULL &&
+        p->ops.request_abort != NULL &&
         p->ops.query_quiescent != NULL && p->ops.configure_rx != NULL &&
         ((p->ops.read_rx == NULL) == (p->max_rx_read == 0U)) &&
         (p->backend == THVD1450_UART_INTERRUPT || p->backend == THVD1450_UART_DMA ||
@@ -165,12 +165,13 @@ static bool thvd1450_transport_hold_ticks(uint32_t us, uint32_t hz, uint32_t *ti
 static thvd1450_transport_status_t thvd1450_transport_validate(
     const thvd1450_transport_config_t *c,
     const thvd1450_transport_binding_t *b,
-    uint32_t *hold_ticks
+    uint32_t *hold_ticks,
+    const thvd1450_port_t **clock_port
 )
 {
     thvd1450_binding_info_t info;
     thvd1450_snapshot_t s;
-    if (b->core == NULL || b->clock_port == NULL || b->uart == NULL ||
+    if (b->core == NULL || b->uart == NULL ||
         !thvd1450_transport_valid_uart(b->uart) || c->cleanup_timeout_ticks == 0U ||
         c->cleanup_timeout_ticks > THVD1450_INTERVAL_MAX_TICKS) {
         return THVD1450_TRANSPORT_ERROR_INVALID_ARG;
@@ -181,13 +182,14 @@ static thvd1450_transport_status_t thvd1450_transport_validate(
         s.ready_mode != THVD1450_MODE_RX || info.event_pending) {
         return THVD1450_TRANSPORT_ERROR_INVALID_STATE;
     }
-    if (info.port != b->clock_port ||
+    if ((b->clock_port != NULL && info.port != b->clock_port) ||
         !thvd1450_transport_hold_ticks(c->tx_hold_us, info.port->tick_max_hz, hold_ticks)) {
         return THVD1450_TRANSPORT_ERROR_INVALID_ARG;
     }
     if (c->tx_mode != THVD1450_MODE_TX && c->tx_mode != THVD1450_MODE_TX_ECHO) {
         return THVD1450_TRANSPORT_ERROR_INVALID_ARG;
     }
+    *clock_port = info.port;
     return thvd1450_transport_mode_supported(info.control, c->tx_mode) ?
         THVD1450_TRANSPORT_OK : THVD1450_TRANSPORT_ERROR_UNSUPPORTED;
 }
@@ -205,13 +207,17 @@ thvd1450_transport_status_t thvd1450_transport_init(
         return THVD1450_TRANSPORT_ERROR_INVALID_STATE;
     }
     uint32_t hold;
-    const thvd1450_transport_status_t status = thvd1450_transport_validate(config, binding, &hold);
+    const thvd1450_port_t *clock_port;
+    const thvd1450_transport_status_t status = thvd1450_transport_validate(
+        config, binding, &hold, &clock_port
+    );
     if (status != THVD1450_TRANSPORT_OK) {
         return status;
     }
     *handle = (thvd1450_transport_handle_t){
         .binding = *binding, .config = *config, .hold_ticks = hold
     };
+    handle->binding.clock_port = clock_port;
     handle->snapshot.bus_release_confirmed = true;
     thvd1450_transport_enter(handle, THVD1450_TRANSPORT_STATE_INITIALIZING);
     handle->cleanup_start_us = thvd1450_transport_now(handle);
@@ -411,7 +417,8 @@ bool thvd1450_transport_has_pending(const thvd1450_transport_handle_t *handle)
         return false;
     }
     const thvd1450_uart_port_t *p = handle->binding.uart;
-    if (handle->abort_requested || p->ops.has_events(p->context) ||
+    /* Without a non-consuming event hint, conservatively request periodic service. */
+    if (handle->abort_requested || p->ops.has_events == NULL || p->ops.has_events(p->context) ||
         (thvd1450_transport_active(state) && thvd1450_transport_tx_expired(handle))) {
         return true;
     }

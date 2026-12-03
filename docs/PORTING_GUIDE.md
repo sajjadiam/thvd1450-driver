@@ -53,7 +53,7 @@ may be NULL. External DE bias must keep the bus released during reset.
 | prepare_tx | Retire old IRQ/DMA sources and stale flags; establish TX idle high; associate new operation ID; no payload access. |
 | start_tx | Start IT/DMA/polling once after core readiness; copy descriptor fields, not necessarily bytes. BUSY has no side effects; ERROR can leave active hardware. PENDING is invalid. |
 | take_events | Atomically snapshot and consume generation-tagged TX and independent RX flags; sticky terminal/error notifications. |
-| has_events | Bounded race-safe non-consuming hint. |
+| has_events | Optional bounded race-safe non-consuming hint; NULL for periodic service. |
 | request_abort | Idempotently stop/retire feeder and IRQ sources; no waiting; callable after partial start. |
 | query_quiescent | Positive proof no DMA/ISR can access this generation's buffer again; independent of TC and abort status. |
 | configure_rx | Suppress new local/transitional bytes or open remote acceptance; preserve previously accepted bytes; no flush after opening. |
@@ -81,8 +81,8 @@ synchronization. Do not call portable APIs inside hardware callbacks.
 3. For core-only integration, request modes and wait for MODE_READY before
    using a path. Ensure D is idle high before TX; ensure physical UART
    completion before normal RX. Emergency abort may truncate a frame.
-4. For optional transport, bind the ready core (event consumed), exact clock
-   descriptor and UART table. Call transport_process instead of core_process
+4. For optional transport, bind the ready core (event consumed), UART table and optionally the exact clock
+   descriptor (NULL derives it from the core). Call transport_process instead of core_process
    from then on; consume RX_READY before send. Do not bypass exclusive binding.
 5. Keep accepted TX bytes unchanged until a consumed matching terminal event
    confirms buffer_released. A timeout/fault alone is not permission to reuse.
@@ -122,3 +122,13 @@ guard choices on hardware. No production baud-rate or latency claim is made.
 References: [TI SLLSEY3E](https://www.ti.com/lit/ds/symlink/thvd1450.pdf)
 sections 6, 7.8, 9.4.1; [STM32G0B1 documentation](https://www.st.com/en/microcontrollers-microprocessors/stm32g0b1cb.html#documentation);
 [STM32G0 HAL UART source](https://github.com/STMicroelectronics/stm32g0xx-hal-driver/blob/master/Src/stm32g0xx_hal_uart.c).
+
+## 7. Minimal integration
+
+Core-only tied wiring requires four callbacks: init_safe, set_dir, force_release
+and get_time_us. Independent wiring requires five. DE-only requires four.
+An optional transport adds six mandatory UART callbacks. has_events and
+read_rx are optional; leave max_rx_read zero if read_rx is NULL.
+For a bare-metal periodic loop, omit the event hint and call process once
+per loop iteration. Do not drain has_pending in an unbounded loop. The
+transport binding can omit clock_port; the core is the timebase authority.

@@ -79,7 +79,7 @@ typedef struct {
 /** @brief Exclusive binding; descriptors must outlive the transport. */
 typedef struct {
     thvd1450_handle_t *core; /**< Initialized core, RX-ready and all core events consumed. */
-    const thvd1450_port_t *clock_port; /**< Exact GPIO/time descriptor used by the bound core. */
+    const thvd1450_port_t *clock_port; /**< Optional; NULL derives it from core, otherwise must match exactly. */
     const thvd1450_uart_port_t *uart; /**< Initialized UART backend; exclusive resource use. */
 } thvd1450_transport_binding_t;
 
@@ -149,7 +149,8 @@ typedef struct {
  * @param[in] binding Binding copied by value; referenced resources retained.
  * @return OK if accepted, otherwise a validation error.
  * @pre Core is RX-ready, has no unread event and is exclusively available to this transport.
- * @note No new TX until initialization completion is consumed. Initial setup uses cleanup budget.
+ * @note A NULL clock_port is resolved from the bound core; a non-NULL mismatch is rejected.
+ *     No new TX until initialization completion is consumed. Initial setup uses cleanup budget.
  */
 thvd1450_transport_status_t thvd1450_transport_init(
     thvd1450_transport_handle_t *handle,
@@ -236,6 +237,8 @@ thvd1450_transport_status_t thvd1450_transport_read(
  * @return True if servicing may make progress.
  * @note May sample backend/clock without consuming events. A pending backend step may require
  *     bounded retries; this hint is not a guarantee of progress and is not a busy-loop request.
+ *     If the UART has_events callback is NULL, returns true in non-fault initialized states;
+ *     use periodic owner service, not an unbounded while(has_pending) loop.
  */
 bool thvd1450_transport_has_pending(const thvd1450_transport_handle_t *handle);
 

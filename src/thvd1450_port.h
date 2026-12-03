@@ -147,7 +147,7 @@ typedef struct {
     uint32_t rx_flags; /**< THVD1450_UART_RX_* bitmask. */
 } thvd1450_uart_events_t;
 
-/** @brief Bounded backend operations; mandatory except read_rx. */
+/** @brief Bounded backend operations; mandatory except has_events and read_rx. */
 typedef struct {
     /**
      * @brief Prepare a new generation and establish UART TX idle high.
@@ -184,7 +184,8 @@ typedef struct {
      * @brief Check whether an event snapshot contains work, without consuming it.
      * @param[in] context Backend-owned context.
      * @return True if events are pending.
-     * @note Must be bounded and race-safe; polling backends may evaluate hardware status.
+     * @note Optional; NULL selects conservative periodic service. A supplied hint must be bounded
+     *     and race-safe; polling backends may evaluate hardware status.
      */
     bool (*has_events)(void *context);
 

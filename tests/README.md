@@ -57,3 +57,7 @@ transport tests passed: 9 backend/profile pairs, 10 cancellation/timeout paths
 ## Unified port header regression
 
 The port declarations were consolidated without changing callback signatures, core/transport source or test source. The previous exact-checkout CI passed ([run 47095403618](https://github.com/sajjadiam/thvd1450-driver/actions/runs/47095403618)); this refactor requires its own CI result. Application hardware integration remains separate.
+
+## Minimal binding regression
+
+The transport suite additionally covers a NULL clock_port, NULL has_events and NULL read_rx: initialization, idle RX event, normal TX with independent quiescence, and abort. Existing explicit clock mismatch rejection remains covered. CI for this change is separate from previous runs.

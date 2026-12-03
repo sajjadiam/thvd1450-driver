@@ -278,3 +278,7 @@ Use [requirements.md](requirements.md) IDs FR-001–013, TR-001–007, SW-001–
 ## Core implementation notes
 
 The owner calls process to execute one normal GPIO step or finalize a transition. Tied release confirmation may conservatively wait for RX readiness. A fault after a successful force_release defers the terminal record until the disable guard expires; recovery remains busy until the guard and event consumption are complete. A failed force_release reports unknown bus state immediately. The port tick_max_hz must be at least the nominal 1 MHz and bound the actual frequency. The core now implements abort_to_rx (API 09), which supersedes uncommitted mode transitions, releases DE immediately in owner context, waits disable/RX guards and prevents restart of cancelled TX. get_binding_info (API 10) exposes port identity, control profile and event occupancy. The transport must independently stop UART/DMA and confirm buffer quiescence. See TRANSPORT_API.md §3. See [host tests](../tests/README.md).
+
+## ADR-012 — Minimal application binding
+
+Keep GPIO/time and UART operation tables separate. The optional UART event hint need not be implemented for a periodic owner loop. Derive the transport timebase from the bound core when clock_port is omitted; explicit mismatches remain invalid. Preserve all public API numbers and the independent release/quiescence/error contracts. See [API complexity review](API_REVIEW.md).

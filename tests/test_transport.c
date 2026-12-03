@@ -501,6 +501,38 @@ static void test_event_failure(void)
     assert(terminal(&f).result == THVD1450_TRANSPORT_RESULT_SUCCESS);
 }
 
+/* Minimal application binding: derive clock, omit hint and optional RX reader. */
+static void test_minimal_binding(void)
+{
+    fixture_t f;
+    setup_core(&f, THVD1450_CTRL_TIED, THVD1450_UART_DMA);
+    f.uart.ops.has_events = NULL;
+    f.uart.ops.read_rx = NULL;
+    f.uart.max_rx_read = 0U;
+    const thvd1450_transport_binding_t b = {.core = &f.core, .uart = &f.uart};
+    const thvd1450_transport_config_t cfg = {THVD1450_MODE_TX, 1U, 100U};
+    assert(thvd1450_transport_init(&f.transport, &cfg, &b) == THVD1450_TRANSPORT_OK);
+    assert(terminal(&f).type == THVD1450_TRANSPORT_EVENT_RX_READY);
+    assert(thvd1450_transport_has_pending(&f.transport));
+    f.m.events.rx_flags = THVD1450_UART_RX_DATA;
+    step(&f);
+    thvd1450_transport_event_t e;
+    assert(thvd1450_transport_take_event(&f.transport, &e) == THVD1450_TRANSPORT_OK);
+    assert(e.type == THVD1450_TRANSPORT_EVENT_RX_ACTIVITY);
+    send(&f, 200U);
+    wait_start(&f);
+    tx_event(&f, f.m.id, THVD1450_UART_TX_WIRE_DONE);
+    f.m.quiescent = true;
+    e = terminal(&f);
+    assert(e.result == THVD1450_TRANSPORT_RESULT_SUCCESS && e.buffer_released && e.rx_ready);
+    send(&f, 200U);
+    wait_start(&f);
+    assert(thvd1450_transport_abort(&f.transport) == THVD1450_TRANSPORT_OK);
+    e = terminal(&f);
+    assert(e.result == THVD1450_TRANSPORT_RESULT_ABORTED && e.buffer_released);
+    assert(e.bus_release_confirmed && e.rx_ready && !f.m.de);
+}
+
 int main(void)
 {
     for (unsigned c = 0U; c < 3U; ++c) {
@@ -522,6 +554,7 @@ int main(void)
     test_failed_cleanup();
     test_validation();
     test_event_failure();
-    puts("transport tests passed: 9 backend/profile pairs, 10 cancellation/timeout paths");
+    test_minimal_binding();
+    puts("transport tests passed: 9 backend/profile pairs, 10 cancellation/timeout paths, minimal binding");
     return 0;
 }
