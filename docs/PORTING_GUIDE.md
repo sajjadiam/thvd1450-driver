@@ -135,6 +135,6 @@ transport binding can omit clock_port; the core is the timebase authority.
 
 For a practical integration sequence, see [APPLICATION_INTEGRATION.md](APPLICATION_INTEGRATION.md).
 
-## Planned hardware-auto direction
+## Hardware-auto direction
 
-Hardware automatic DE is a separate direction owner, not RTS/CTS flow control. For tied DE/nRE it will use the optional transport without a GPIO core binding. Do not use the current software path with dummy callbacks or concurrent hardware DE. The proposed timing and abort contract is in [HARDWARE_AUTO_DE.md](HARDWARE_AUTO_DE.md); this feature is not implemented yet.
+Hardware automatic DE is a separate direction owner, not RTS/CTS flow control. For tied DE/nRE it uses the optional transport without a GPIO core binding. Do not use the current software path with dummy callbacks or concurrent hardware DE. See [HARDWARE_AUTO_DE.md](HARDWARE_AUTO_DE.md) for timing and abort contracts. Supply thvd1450_auto_de_port_t with the existing UART descriptor, clock-only port, guaranteed minimum assertion/hold in ns and query_direction_idle. Call thvd1450_transport_init_auto_de with the tied timing policy, service process and consume RX_READY. No GPIO callbacks are needed. Application owns hardware DE configuration, initial RX suppression, safe abort and stable inactive direction evidence. Initial mock tests are not target validation.

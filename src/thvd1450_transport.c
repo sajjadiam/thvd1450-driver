@@ -9,7 +9,7 @@ enum {
     THVD1450_TRANSPORT_PHASE_FOURTH
 };
 
-/* The transport and core share exactly one monotonic clock. */
+/* Software binds the core clock; automatic direction binds the application clock. */
 static thvd1450_time_t thvd1450_transport_now(const thvd1450_transport_handle_t *h)
 {
     const thvd1450_port_t *p = h->binding.clock_port;
@@ -109,6 +109,19 @@ static void thvd1450_transport_publish(
     h->terminal_pending = true;
 }
 
+/* Identify the explicitly initialized direction owner. */
+static bool thvd1450_transport_auto(const thvd1450_transport_handle_t *h)
+{
+    return h->direction == THVD1450_DIRECTION_HARDWARE_AUTO;
+}
+
+/* Invalidate evidence before a new transaction or emergency release episode. */
+static void thvd1450_transport_auto_reset(thvd1450_transport_handle_t *h)
+{
+    h->auto_idle_seen = false;
+    h->snapshot.bus_release_confirmed = false;
+}
+
 /* Reset cleanup progress, not the transaction's primary failure or generation. */
 static void thvd1450_transport_reset_cleanup(thvd1450_transport_handle_t *h)
 {
@@ -120,6 +133,9 @@ static void thvd1450_transport_reset_cleanup(thvd1450_transport_handle_t *h)
     h->uart_abort_done = false;
     h->cleanup_quiescent = false;
     h->cleanup_suppressed = false;
+    if (thvd1450_transport_auto(h)) {
+        thvd1450_transport_auto_reset(h);
+    }
 }
 
 /* =========================================================================
@@ -148,13 +164,13 @@ static bool thvd1450_transport_mode_supported(thvd1450_control_t c, thvd1450_mod
         (c == THVD1450_CTRL_INDEPENDENT || c == THVD1450_CTRL_DE_ONLY);
 }
 
-/* Check hold conversion without overflowing a 32-bit target. */
-static bool thvd1450_transport_hold_ticks(uint32_t us, uint32_t hz, uint32_t *ticks)
+/* Convert a physical guard with an upper clock bound and one phase tick. */
+static bool thvd1450_transport_guard_ticks(uint32_t us, uint32_t hz, uint32_t *ticks)
 {
     const uint64_t product = (uint64_t)us * hz;
     const uint64_t n = product / UINT64_C(1000000) +
         (product % UINT64_C(1000000) != 0U ? 1U : 0U) + 1U;
-    if (us < THVD1450_TX_HOLD_MIN_US || n > THVD1450_INTERVAL_MAX_TICKS) {
+    if (n > THVD1450_INTERVAL_MAX_TICKS) {
         return false;
     }
     *ticks = (uint32_t)n;
@@ -183,7 +199,8 @@ static thvd1450_transport_status_t thvd1450_transport_validate(
         return THVD1450_TRANSPORT_ERROR_INVALID_STATE;
     }
     if ((b->clock_port != NULL && info.port != b->clock_port) ||
-        !thvd1450_transport_hold_ticks(c->tx_hold_us, info.port->tick_max_hz, hold_ticks)) {
+        c->tx_hold_us < THVD1450_TX_HOLD_MIN_US ||
+        !thvd1450_transport_guard_ticks(c->tx_hold_us, info.port->tick_max_hz, hold_ticks)) {
         return THVD1450_TRANSPORT_ERROR_INVALID_ARG;
     }
     if (c->tx_mode != THVD1450_MODE_TX && c->tx_mode != THVD1450_MODE_TX_ECHO) {
@@ -261,6 +278,9 @@ thvd1450_transport_status_t thvd1450_transport_send(
     handle->transaction_timeout_ticks = request->timeout_ticks;
     handle->abort_requested = false;
     handle->pending_result = THVD1450_TRANSPORT_RESULT_NONE;
+    if (thvd1450_transport_auto(handle)) {
+        thvd1450_transport_auto_reset(handle);
+    }
     thvd1450_transport_enter(handle, THVD1450_TRANSPORT_STATE_TX_PREPARE);
     return THVD1450_TRANSPORT_OK;
 }
@@ -422,6 +442,9 @@ bool thvd1450_transport_has_pending(const thvd1450_transport_handle_t *handle)
         (thvd1450_transport_active(state) && thvd1450_transport_tx_expired(handle))) {
         return true;
     }
+    if (thvd1450_transport_auto(handle)) {
+        return thvd1450_transport_active(state) || thvd1450_transport_cleanup_state(state);
+    }
     if (thvd1450_transport_waiting_core(handle)) {
         return thvd1450_has_pending(handle->binding.core);
     }
@@ -459,6 +482,20 @@ static uint32_t thvd1450_transport_remaining_deadline(
         left = thvd1450_transport_remaining(now, h->cleanup_start_us,
             h->config.cleanup_timeout_ticks);
     }
+    if (thvd1450_transport_auto(h)) {
+        if (h->auto_idle_seen && (thvd1450_transport_active(state) ||
+            thvd1450_transport_cleanup_state(state))) {
+            if (h->snapshot.state != THVD1450_TRANSPORT_STATE_RX_RECOVERY) {
+                left = thvd1450_transport_min(left, thvd1450_transport_remaining(now,
+                    h->auto_idle_start_us, h->auto_rx_ticks));
+            }
+            if (!h->snapshot.bus_release_confirmed) {
+                left = thvd1450_transport_min(left, thvd1450_transport_remaining(now,
+                    h->auto_idle_start_us, h->auto_disable_ticks));
+            }
+        }
+        return left;
+    }
     if (state == THVD1450_TRANSPORT_STATE_TX_HOLD_WAIT) {
         left = thvd1450_transport_min(left,
             thvd1450_transport_remaining(now, h->hold_start_us, h->hold_ticks));
@@ -494,6 +531,70 @@ thvd1450_transport_status_t thvd1450_transport_next_deadline(
 }
 
 /* =========================================================================
+ * API 11: thvd1450_transport_init_auto_de
+ * ========================================================================= */
+
+/* Reject an invalid physical policy or insufficient peripheral capability. */
+static thvd1450_transport_status_t thvd1450_transport_auto_validate(
+    const thvd1450_auto_de_config_t *cfg,
+    const thvd1450_auto_de_port_t *p
+)
+{
+    if (p->clock_port == NULL || p->uart == NULL || p->query_direction_idle == NULL ||
+        p->clock_port->ops.get_time_us == NULL ||
+        p->clock_port->tick_max_hz < THVD1450_TIMEBASE_NOMINAL_HZ ||
+        !thvd1450_transport_valid_uart(p->uart) || cfg->cleanup_timeout_ticks == 0U ||
+        cfg->cleanup_timeout_ticks > THVD1450_INTERVAL_MAX_TICKS ||
+        cfg->timing.tx_enable_us < THVD1450_TX_ENABLE_MIN_US ||
+        cfg->timing.rx_enable_us < THVD1450_RX_ENABLE_MIN_US ||
+        cfg->timing.disable_us < THVD1450_DISABLE_MIN_US ||
+        cfg->tx_hold_us < THVD1450_TX_HOLD_MIN_US) {
+        return THVD1450_TRANSPORT_ERROR_INVALID_ARG;
+    }
+    if (cfg->control != THVD1450_CTRL_TIED ||
+        (uint64_t)cfg->timing.tx_enable_us * UINT64_C(1000) > p->assertion_min_ns ||
+        (uint64_t)cfg->tx_hold_us * UINT64_C(1000) > p->hold_min_ns) {
+        return THVD1450_TRANSPORT_ERROR_UNSUPPORTED;
+    }
+    return THVD1450_TRANSPORT_OK;
+}
+
+thvd1450_transport_status_t thvd1450_transport_init_auto_de(
+    thvd1450_transport_handle_t *handle,
+    const thvd1450_auto_de_config_t *config,
+    const thvd1450_auto_de_port_t *port
+)
+{
+    if (handle == NULL || config == NULL || port == NULL) {
+        return THVD1450_TRANSPORT_ERROR_INVALID_ARG;
+    }
+    if (handle->snapshot.state != THVD1450_TRANSPORT_STATE_UNINITIALIZED) {
+        return THVD1450_TRANSPORT_ERROR_INVALID_STATE;
+    }
+    const thvd1450_transport_status_t status = thvd1450_transport_auto_validate(config, port);
+    if (status != THVD1450_TRANSPORT_OK) {
+        return status;
+    }
+    uint32_t rx;
+    uint32_t disable;
+    const uint32_t hz = port->clock_port->tick_max_hz;
+    if (!thvd1450_transport_guard_ticks(config->timing.rx_enable_us, hz, &rx) ||
+        !thvd1450_transport_guard_ticks(config->timing.disable_us, hz, &disable)) {
+        return THVD1450_TRANSPORT_ERROR_INVALID_ARG;
+    }
+    *handle = (thvd1450_transport_handle_t){
+        .binding = {.clock_port = port->clock_port, .uart = port->uart},
+        .config = {.tx_mode = THVD1450_MODE_TX, .tx_hold_us = config->tx_hold_us,
+            .cleanup_timeout_ticks = config->cleanup_timeout_ticks},
+        .direction = THVD1450_DIRECTION_HARDWARE_AUTO, .auto_de = port,
+        .auto_rx_ticks = rx, .auto_disable_ticks = disable
+    };
+    thvd1450_transport_enter(handle, THVD1450_TRANSPORT_STATE_INITIALIZING);
+    handle->cleanup_start_us = thvd1450_transport_now(handle);
+    return THVD1450_TRANSPORT_OK;
+}
+
+/* =========================================================================
  * API 10: thvd1450_transport_process
  * ========================================================================= */
 
@@ -501,6 +602,30 @@ thvd1450_transport_status_t thvd1450_transport_next_deadline(
 static bool thvd1450_transport_retryable(thvd1450_uart_status_t status)
 {
     return status == THVD1450_UART_PENDING || status == THVD1450_UART_BUSY;
+}
+
+/* Observe stable inactive direction, then independently time disable and RX readiness. */
+static thvd1450_uart_status_t thvd1450_transport_auto_idle(thvd1450_transport_handle_t *h)
+{
+    bool idle = false;
+    const thvd1450_auto_de_port_t *p = h->auto_de;
+    const thvd1450_uart_status_t r = p->query_direction_idle(p->uart->context,
+        h->snapshot.operation_id, &idle);
+    if (r != THVD1450_UART_OK || !idle) {
+        const bool lost = h->auto_idle_seen;
+        thvd1450_transport_auto_reset(h);
+        return r != THVD1450_UART_OK || lost ? THVD1450_UART_ERROR : THVD1450_UART_PENDING;
+    }
+    const uint32_t now = thvd1450_transport_now(h);
+    if (!h->auto_idle_seen) {
+        h->auto_idle_start_us = now;
+        h->auto_idle_seen = true;
+    }
+    h->snapshot.bus_release_confirmed = thvd1450_transport_remaining(now,
+        h->auto_idle_start_us, h->auto_disable_ticks) == 0U;
+    return h->snapshot.bus_release_confirmed && thvd1450_transport_remaining(now,
+        h->auto_idle_start_us, h->auto_rx_ticks) == 0U ? THVD1450_UART_OK :
+        THVD1450_UART_PENDING;
 }
 
 /* Start cleanup before any further normal core step can assert DE. */
@@ -579,6 +704,10 @@ static void thvd1450_transport_fail_cleanup(thvd1450_transport_handle_t *h)
     const thvd1450_uart_port_t *p = h->binding.uart;
     const bool tx = h->snapshot.state == THVD1450_TRANSPORT_STATE_ABORTING;
     const bool recovery = h->snapshot.state == THVD1450_TRANSPORT_STATE_RECOVERING;
+    if (thvd1450_transport_auto(h) && !tx && !recovery) {
+        /* Initial/idle failure still requests direction release; no software GPIO fallback. */
+        (void)p->ops.request_abort(p->context, h->snapshot.operation_id);
+    }
     (void)p->ops.configure_rx(p->context, THVD1450_UART_RX_SUPPRESS);
     h->snapshot.rx_ready = false;
     h->snapshot.cleanup_failed = true;
@@ -598,9 +727,45 @@ static void thvd1450_transport_finish_cleanup(thvd1450_transport_handle_t *h)
         THVD1450_TRANSPORT_RESULT_SUCCESS);
 }
 
+/* Automatic cleanup uses peripheral abort, not core cancellation or GPIO writes. */
+static void thvd1450_transport_cleanup_auto(thvd1450_transport_handle_t *h, bool events_ok)
+{
+    if (h->phase != THVD1450_TRANSPORT_PHASE_FIRST && thvd1450_transport_cleanup_expired(h)) {
+        thvd1450_transport_fail_cleanup(h);
+        return;
+    }
+    if (!h->snapshot.rx_ready) {
+        thvd1450_transport_cleanup_uart(h);
+    }
+    h->phase = THVD1450_TRANSPORT_PHASE_SECOND;
+    const thvd1450_uart_status_t idle = thvd1450_transport_auto_idle(h);
+    if (thvd1450_transport_cleanup_expired(h)) {
+        thvd1450_transport_fail_cleanup(h);
+        return;
+    }
+    if (idle != THVD1450_UART_OK || !h->uart_abort_done || !h->cleanup_quiescent ||
+        !h->cleanup_suppressed || !events_ok) {
+        if (h->snapshot.rx_ready && idle != THVD1450_UART_OK) {
+            thvd1450_transport_fail_cleanup(h);
+        }
+        return;
+    }
+    if (h->snapshot.rx_ready) {
+        thvd1450_transport_finish_cleanup(h);
+        return;
+    }
+    const thvd1450_uart_port_t *p = h->binding.uart;
+    h->snapshot.rx_ready = p->ops.configure_rx(p->context, THVD1450_UART_RX_REMOTE) ==
+        THVD1450_UART_OK;
+}
+
 /* Service release first, and bound every cleanup episode by its own deadline. */
 static void thvd1450_transport_cleanup(thvd1450_transport_handle_t *h, bool events_ok)
 {
+    if (thvd1450_transport_auto(h)) {
+        thvd1450_transport_cleanup_auto(h, events_ok);
+        return;
+    }
     if (h->phase == THVD1450_TRANSPORT_PHASE_FIRST) {
         /* Even a delayed first service attempts release before reporting failure. */
         thvd1450_transport_cleanup_core(h);
@@ -644,6 +809,16 @@ static void thvd1450_transport_initializing(thvd1450_transport_handle_t *h)
         thvd1450_transport_fail_cleanup(h);
         return;
     }
+    if (thvd1450_transport_auto(h)) {
+        const thvd1450_uart_status_t idle = thvd1450_transport_auto_idle(h);
+        if (idle == THVD1450_UART_ERROR) {
+            thvd1450_transport_fail_cleanup(h);
+            return;
+        }
+        if (idle != THVD1450_UART_OK) {
+            return;
+        }
+    }
     if (h->snapshot.rx_ready) {
         thvd1450_transport_enter(h, THVD1450_TRANSPORT_STATE_RX_IDLE);
         thvd1450_transport_publish(h, THVD1450_TRANSPORT_EVENT_RX_READY,
@@ -672,7 +847,8 @@ static bool thvd1450_transport_prepare(thvd1450_transport_handle_t *h)
     }
     const thvd1450_uart_status_t r = p->ops.prepare_tx(p->context, h->snapshot.operation_id);
     if (r == THVD1450_UART_OK) {
-        thvd1450_transport_enter(h, THVD1450_TRANSPORT_STATE_TX_ENABLE_WAIT);
+        thvd1450_transport_enter(h, thvd1450_transport_auto(h) ?
+            THVD1450_TRANSPORT_STATE_TX_ACTIVE : THVD1450_TRANSPORT_STATE_TX_ENABLE_WAIT);
     }
     return r == THVD1450_UART_OK || thvd1450_transport_retryable(r);
 }
@@ -732,6 +908,16 @@ static bool thvd1450_transport_hold(thvd1450_transport_handle_t *h)
         thvd1450_transport_quiescence(h) != THVD1450_UART_OK) {
         return false;
     }
+    if (thvd1450_transport_auto(h)) {
+        const thvd1450_uart_status_t idle = thvd1450_transport_auto_idle(h);
+        if (idle == THVD1450_UART_ERROR) {
+            return false;
+        }
+        if (idle == THVD1450_UART_OK && !h->snapshot.tx_buffer_owned) {
+            thvd1450_transport_enter(h, THVD1450_TRANSPORT_STATE_RX_RECOVERY);
+        }
+        return true;
+    }
     if (!h->snapshot.tx_buffer_owned && thvd1450_transport_hold_elapsed(h)) {
         thvd1450_transport_enter(h, THVD1450_TRANSPORT_STATE_RX_RECOVERY);
     }
@@ -741,7 +927,14 @@ static bool thvd1450_transport_hold(thvd1450_transport_handle_t *h)
 /* Establish remote acceptance after physical RX readiness; commit after fresh event sampling. */
 static bool thvd1450_transport_return_rx(thvd1450_transport_handle_t *h)
 {
-    if (h->phase < THVD1450_TRANSPORT_PHASE_THIRD) {
+    if (thvd1450_transport_auto(h)) {
+        if (thvd1450_transport_auto_idle(h) != THVD1450_UART_OK) {
+            return false;
+        }
+        if (h->phase == THVD1450_TRANSPORT_PHASE_FIRST) {
+            h->phase = THVD1450_TRANSPORT_PHASE_THIRD;
+        }
+    } else if (h->phase < THVD1450_TRANSPORT_PHASE_THIRD) {
         return thvd1450_transport_mode_step(h, THVD1450_MODE_RX);
     }
     if (h->phase == THVD1450_TRANSPORT_PHASE_FOURTH) {

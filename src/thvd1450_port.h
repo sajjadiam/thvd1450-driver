@@ -161,10 +161,12 @@ typedef struct {
     thvd1450_uart_status_t (*prepare_tx)(void *context, uint32_t operation_id);
 
     /**
-     * @brief Start sending after the transceiver is ready.
+     * @brief Start sending after software TX readiness, or arm peripheral-owned automatic DE.
      * @param[in,out] context Backend-owned context.
      * @param[in] tx Borrowed descriptor; copy fields before returning.
      * @return OK if accepted; BUSY if not accepted without side effects; ERROR on failure.
+     * @note With automatic DE, the peripheral must enforce assertion and hold timing for
+     *     every transmitted bit; no software GPIO pre-enable is performed.
      * @warning PENDING is not valid here. ERROR may leave hardware accessing the data;
      *     the owner must still abort and establish quiescence before releasing it.
      */
@@ -195,7 +197,8 @@ typedef struct {
      * @param[in] operation_id Generation to retire; zero means initialization recovery.
      * @return OK, PENDING, BUSY or ERROR; no return value alone proves buffer quiescence.
      * @note Idempotent across retries; usable after partial prepare/start failures.
-     *     Never re-enable DE or start a replacement TX.
+     *     Never re-enable DE or start a replacement TX. In automatic DE mode initiate
+     *     direction release and inhibit old TX producers immediately, including partial starts.
      */
     thvd1450_uart_status_t (*request_abort)(void *context, uint32_t operation_id);
 
@@ -247,5 +250,42 @@ typedef struct {
     size_t max_tx_length; /**< Nonzero maximum accepted byte count. */
     size_t max_rx_read; /**< Zero if read_rx is NULL; otherwise nonzero copy bound. */
 } thvd1450_uart_port_t;
+
+/** @brief Direction ownership; wiring topology is a separate property. */
+typedef enum {
+    THVD1450_DIRECTION_SOFTWARE = 0, /**< GPIO controlled by transceiver core. */
+    THVD1450_DIRECTION_HARDWARE_AUTO /**< Peripheral-controlled tied DE/nRE. */
+} thvd1450_direction_t;
+
+/**
+ * @brief Application-owned automatic direction extension, retained by reference.
+ * @note Active-high peripheral DE drives tied DE/nRE. Only the time callback and
+ *     tick_max_hz of clock_port are used; GPIO callbacks may all be NULL.
+ *     The UART and clock descriptors, capabilities and hardware settings remain
+ *     immutable for the binding lifetime. No concurrent software direction owner.
+ */
+typedef struct {
+    const thvd1450_port_t *clock_port; /**< Stable nominal 1 MHz counter descriptor. */
+    const thvd1450_uart_port_t *uart; /**< Existing exclusive UART backend. */
+    uint32_t assertion_min_ns; /**< Guaranteed minimum before first start bit, rounded down. */
+    uint32_t hold_min_ns; /**< Guaranteed minimum after final stop bit, rounded down. */
+
+    /**
+     * @brief Query stable inactive direction independently of TC and buffer quiescence.
+     * @param[in,out] context UART backend context.
+     * @param[in] operation_id Current generation, or zero during initial setup.
+     * @param[out] idle True only if DIR is low and cannot be reasserted by old TX sources.
+     * @return OK with valid output, or ERROR with invalid output.
+     * @note True evidence remains valid until a new explicit start. A low pin sample,
+     *     DMA completion or TC alone is insufficient. Support cancellation before prepare,
+     *     after partial start and after normal completion for the supplied generation.
+     *     Must be bounded, non-blocking and must not arm a transfer.
+     */
+    thvd1450_uart_status_t (*query_direction_idle)(
+        void *context,
+        uint32_t operation_id,
+        bool *idle
+    );
+} thvd1450_auto_de_port_t;
 
 #endif

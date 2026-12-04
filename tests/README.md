@@ -67,3 +67,7 @@ The transport suite additionally covers a NULL clock_port, NULL has_events and N
 ## Alpha preparation regression
 
 The previous unified port and minimal-binding exact-checkout workflows passed (runs 47159213429 and 47161228971). The new test exercises two simultaneous transports with equal generation IDs, distinct backend/profile contexts, success on one and abort on the other. The CI now links the core suite without the transport object. New CI result is a separate gate; no hardware concurrency is modeled.
+
+## Hardware automatic direction increment
+
+Initial mock coverage: no GPIO core, clock-only binding, timing capability rejection, delayed direction release after matching TC, feed/stale events, initial guard boundaries across wrap, independent release and buffer failure evidence, explicit recovery, abort before start and active timeout. Run the existing transport suite; complete HA-001–HA-009 matrix and hardware HA-010 remain open. No target ISR/DMA or pin timing is simulated.

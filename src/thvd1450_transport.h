@@ -1,6 +1,6 @@
 /**
  * @file thvd1450_transport.h
- * @brief Optional non-blocking byte transport layered on the THVD1450 core.
+ * @brief Optional non-blocking byte transport with software or automatic direction.
  *
  * @details Portable owner-context transaction sequencer.
  *     One serialized owner, one TX transaction, no heap, no internal queue or protocol stack.
@@ -69,6 +69,14 @@ typedef struct {
     uint32_t cleanup_timeout_ticks; /**< Nominal counter ticks, 1..INTERVAL_MAX_TICKS. */
 } thvd1450_transport_config_t;
 
+/** @brief Physical timing policy for peripheral-owned automatic direction. */
+typedef struct {
+    thvd1450_control_t control; /**< Only THVD1450_CTRL_TIED is supported. */
+    thvd1450_timing_t timing; /**< Physical minimum TX/RX/disable guards in us. */
+    uint32_t tx_hold_us; /**< Minimum peripheral hold in us. */
+    uint32_t cleanup_timeout_ticks; /**< Nominal ticks, 1..INTERVAL_MAX_TICKS. */
+} thvd1450_auto_de_config_t;
+
 /** @brief Caller-owned request descriptor, copied upon acceptance. */
 typedef struct {
     const uint8_t *data; /**< Immutable TX bytes until buffer release is confirmed. */
@@ -89,8 +97,8 @@ typedef struct {
     thvd1450_transport_result_t last_result; /**< Last committed terminal result. */
     uint32_t operation_id; /**< Current or last TX generation; zero before first TX. */
     bool tx_buffer_owned; /**< True until the backend cannot access the TX buffer. */
-    bool bus_release_confirmed; /**< Core's commanded-release evidence, not bus measurement. */
-    bool rx_ready; /**< Core RX-ready and backend remote acceptance established. */
+    bool bus_release_confirmed; /**< Direction evidence plus disable guard; not bus measurement. */
+    bool rx_ready; /**< RX guard complete and backend remote acceptance established. */
     bool cleanup_failed; /**< Recovery required; inspect buffer and bus evidence. */
 } thvd1450_transport_snapshot_t;
 
@@ -140,6 +148,12 @@ typedef struct {
     bool uart_abort_done;
     bool cleanup_quiescent;
     bool cleanup_suppressed;
+    thvd1450_direction_t direction;
+    const thvd1450_auto_de_port_t *auto_de;
+    thvd1450_time_t auto_idle_start_us;
+    uint32_t auto_rx_ticks;
+    uint32_t auto_disable_ticks;
+    bool auto_idle_seen;
 } thvd1450_transport_handle_t;
 
 /**
@@ -176,7 +190,7 @@ thvd1450_transport_status_t thvd1450_transport_send(
  * @param[in,out] handle Initialized transport with active TX.
  * @return OK if cancellation accepted; INVALID_STATE if no cancellable transaction exists.
  * @note Idempotent during ABORTING. The next process invocation prioritizes immediate core
- *     release and UART abort before normal TX work. No success is published after acceptance.
+ *     release (software) or peripheral abort/release (automatic) before normal TX work. No success is published after acceptance.
  * @warning Cancellation can truncate a frame. This owner API is not an asynchronous safety ISR.
  */
 thvd1450_transport_status_t thvd1450_transport_abort(thvd1450_transport_handle_t *handle);
@@ -256,10 +270,28 @@ thvd1450_transport_status_t thvd1450_transport_next_deadline(
 );
 
 /**
- * @brief API 10: Execute bounded transport work and service the exclusively bound core.
+ * @brief API 11: Initialize the tied peripheral-owned automatic direction path.
+ * @param[in,out] handle Fresh zero-initialized storage.
+ * @param[in] config Physical timing policy copied by value.
+ * @param[in] port Immutable application descriptor retained by reference.
+ * @return OK if accepted, UNSUPPORTED for wiring/timing capability, or validation error.
+ * @pre Application configured active-high automatic DE, stable clock and UART; no other
+ *     direction owner or outstanding TX. RX delivery initially suppressed by application.
+ * @note No GPIO core is bound. Initialization waits for stable idle and RX/disable guards,
+ *     then publishes RX_READY. Do not send until that event is consumed.
+ * @warning Timing capability is an application guarantee, not measured by this API.
+ */
+thvd1450_transport_status_t thvd1450_transport_init_auto_de(
+    thvd1450_transport_handle_t *handle,
+    const thvd1450_auto_de_config_t *config,
+    const thvd1450_auto_de_port_t *port
+);
+
+/**
+ * @brief API 10: Execute bounded transport work and service the bound direction path.
  * @param[in,out] handle Initialized transport.
  * @note Check abort/error/timeout before normal progress; final TC and confirmed buffer
- *     quiescence are independent completion conditions. Open RX only after the core is ready.
+ *     quiescence are independent completion conditions. Open RX only after direction/RX guards.
  * @warning Call periodically or on external events/deadlines; no IRQ or concurrent calls.
  */
 void thvd1450_transport_process(thvd1450_transport_handle_t *handle);

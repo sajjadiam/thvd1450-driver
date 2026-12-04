@@ -154,7 +154,7 @@ Tests are planned, not executed. The hardware matrix, quantitative system latenc
 - [TI THVD1450 product page](https://www.ti.com/product/THVD1450)
 - [TI THVD14xx datasheet](https://www.ti.com/lit/ds/symlink/thvd1450.pdf), SLLSEY3E baseline: §6 (p. 5), §7.4 (p. 9), §7.7 (p. 10), §7.8 (p. 11), §8 (pp. 16–17), §9.4.1 (p. 19), §10 (pp. 22–27), §11 (p. 28), §12 (p. 29).
 
-## Hardware automatic direction extension (approved scope; implementation pending)
+## Hardware automatic direction extension (approved scope; initial implementation available)
 
 | ID | Requirement |
 | --- | --- |

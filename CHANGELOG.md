@@ -14,6 +14,6 @@ Known limitations: hardware timing, actual ISR/DMA concurrency, RX integration,
 target resource measurements and board validation remain unverified. No
 stable binary ABI or production readiness is claimed. Not yet tagged.
 
-### In development (not implemented)
+### In development (initial implementation)
 
-- Hardware automatic direction for tied DE/nRE: explicit ownership, hardware timing capability checks, independent release and buffer evidence. See [design](docs/HARDWARE_AUTO_DE.md). Software direction remains the current implemented path.
+- Hardware automatic direction for tied DE/nRE: explicit ownership, hardware timing capability checks, independent release and buffer evidence. See [design](docs/HARDWARE_AUTO_DE.md). Initial portable automatic path and mock regression added; complete coverage and hardware validation remain pending.

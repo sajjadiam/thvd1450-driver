@@ -1,6 +1,6 @@
 # Hardware automatic direction control
 
-**Status:** Approved feature direction; proposed interface and implementation contract.
+**Status:** Initial portable implementation and mock regression added; CI and HIL are separate gates.
 **Baseline:** a23b2d3 (host-verified software direction).
 **Scope:** Tied DE/nRE only for the first hardware-auto increment.
 **Development:** Continue directly on main; no feature branch. Existing software behavior remains the default.
@@ -14,7 +14,7 @@ function, polarity, timing, UART/DMA, IRQs, and emergency stop/rearm mechanism.
 The library owns transaction admission, timeout, RX policy and terminal
 evidence. It does not initialize USART or write direction registers.
 
-| Capability | Software direction (existing) | Hardware auto (planned) |
+| Capability | Software direction (existing) | Hardware auto (initial implementation) |
 | --- | --- | --- |
 | Tied | Yes | Yes |
 | Independent | Yes | Not in first increment |
@@ -30,14 +30,14 @@ without establishing pin state. Do not mix software GPIO direction writes
 and active peripheral DE. Any emergency pin mux takeover is exclusively
 application-owned and must be glitch-free; the library never performs it.
 
-## 2. Proposed additive interface (not yet implemented)
+## 2. Additive interface
 
 Keep the existing software API and structs usable with their current
 initializers. Prefer an explicit alternative hardware-auto transport
 initialization path rather than silently switching modes based on missing
 GPIO callbacks. No second Port header, no vendor-specific source.
 
-Proposed declaration names (subject to header review):
+Direction ownership declaration in thvd1450_port.h:
 
 ```c
 typedef enum {
@@ -55,7 +55,7 @@ hardware-auto extension in thvd1450_port.h supplies:
 - A non-blocking query of inactive direction and TX-source inhibition
   for the given generation, including generation zero at initialization.
 
-Proposed callback shape:
+Direction idle callback in thvd1450_auto_de_port_t:
 
 ```c
 thvd1450_uart_status_t (*query_direction_idle)(
@@ -154,9 +154,7 @@ permitted peer response.
    committing TX_RESULT. No success without wire completion, release,
    quiescence and RX acceptance.
 
-A delayed quiescence check must not hold hardware DE high. TC and idle
-evidence can arrive in either order; require the correct generation and
-do not commit early. Handle start BUSY without side effects; ERROR may
+A delayed quiescence check must not hold hardware DE high. Stable idle may physically precede TC; the initial implementation deliberately observes idle after matching TC, so it never treats a pre-start idle sample as completion. Handle start BUSY without side effects; ERROR may
 leave active hardware. One accepted TX, one retained terminal event.
 
 ## 5. Abort and recovery
@@ -205,3 +203,7 @@ Continuous-frame requirements belong to the UART/protocol integration.
 - TI SLLSEY3E, sections 7.8 and 9.4.1.
   [THVD1450 datasheet](https://www.ti.com/lit/ds/symlink/thvd1450.pdf).
 - Existing [transport contract](TRANSPORT_API.md) and [porting guide](PORTING_GUIDE.md).
+
+## 7. Published entry point
+
+`thvd1450_transport_init_auto_de(handle, config, port)` uses `thvd1450_auto_de_config_t` and `thvd1450_auto_de_port_t`. The latter retains the existing UART descriptor and a `thvd1450_port_t` clock descriptor with only get_time_us and tick_max_hz required; no GPIO core is initialized or bound. Existing public software config, binding and UART structs are unchanged. The caller-owned transport handle grows; rebuild from source (no stable ABI). Hardware-auto init expects application RX delivery initially suppressed, a safe configured peripheral and no outstanding TX. A failed initialization attempts UART abort/release, reports FAULT and permits explicit recovery. The existing TX_HOLD_WAIT state is reused to wait for peripheral idle, guard expiry and quiescence, not a software DE hold. Periodic service is required. The initial mock tests cover validation, normal delayed release, wrap-safe initial guards, independent cleanup failures, cancellation and timeout. Full HA-001–HA-009 coverage and HA-010 hardware validation remain open.
