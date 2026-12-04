@@ -19,6 +19,8 @@ typedef struct {
     bool fail_remote;
     bool auto_de;
     bool fail_direction;
+    bool direction_unstable;
+    bool auto_sources_live;
     unsigned prepare_pending;
     unsigned start_busy;
     bool start_error;
@@ -132,6 +134,7 @@ static thvd1450_uart_status_t mock_start(void *ctx, const thvd1450_uart_tx_t *tx
     if (m->auto_de) {
         m->de = true;
         m->nre = true;
+        m->auto_sources_live = true;
     }
     m->quiescent = false;
     return m->start_error ? THVD1450_UART_ERROR : THVD1450_UART_OK;
@@ -165,6 +168,7 @@ static thvd1450_uart_status_t mock_abort(void *ctx, uint32_t id)
     if (m->auto_de && !m->fail_release) {
         m->de = false;
         m->nre = false;
+        m->auto_sources_live = false;
     }
     if (m->stuck_abort) {
         return THVD1450_UART_PENDING;
@@ -584,7 +588,7 @@ static thvd1450_uart_status_t mock_direction_idle(void *ctx, uint32_t id, bool *
     if (m->fail_direction) {
         return THVD1450_UART_ERROR;
     }
-    *idle = !m->de;
+    *idle = !m->de && !m->auto_sources_live && !m->direction_unstable;
     return THVD1450_UART_OK;
 }
 
@@ -659,6 +663,7 @@ static void test_auto_normal(void)
     assert(!state(&f).bus_release_confirmed && !f.m.remote);
     f.m.de = false;
     f.m.nre = false;
+    f.m.auto_sources_live = false;
     const uint32_t start = f.m.now;
     thvd1450_transport_process(&f.transport);
     f.m.now = start + 2U;
@@ -667,6 +672,10 @@ static void test_auto_normal(void)
     f.m.now = start + 15U;
     thvd1450_transport_process(&f.transport);
     assert(!f.m.remote && !f.transport.terminal_pending);
+    uint32_t deadline;
+    assert(thvd1450_transport_next_deadline(&f.transport, &deadline) ==
+        THVD1450_TRANSPORT_OK);
+    assert(deadline == f.transport.transaction_start_us + 200U);
     f.m.quiescent = true;
     const thvd1450_transport_event_t e = terminal(&f);
     assert(e.result == THVD1450_TRANSPORT_RESULT_SUCCESS && e.buffer_released);
@@ -744,6 +753,186 @@ static void test_auto_cancel(bool timeout)
     assert(f.m.starts == (timeout ? 1U : 0U) && f.m.releases == 0U);
 }
 
+/* Reach a chosen automatic phase with no GPIO core involvement. */
+static void reach_auto(fixture_t *f, thvd1450_transport_state_t target)
+{
+    if (target == THVD1450_TRANSPORT_STATE_TX_PREPARE) {
+        return;
+    }
+    wait_start(f);
+    if (target == THVD1450_TRANSPORT_STATE_TX_ACTIVE) {
+        return;
+    }
+    tx_event(f, f->m.id, THVD1450_UART_TX_WIRE_DONE);
+    step(f);
+    if (target == THVD1450_TRANSPORT_STATE_TX_HOLD_WAIT) {
+        return;
+    }
+    f->m.de = false;
+    f->m.nre = false;
+    f->m.auto_sources_live = false;
+    f->m.quiescent = true;
+    for (unsigned i = 0U; i < 32U && state(f).state != target; ++i) {
+        step(f);
+    }
+    assert(state(f).state == target);
+}
+
+/* Check cancellation precedence at each reachable automatic normal state. */
+static void test_auto_cancel_at(thvd1450_transport_state_t target, bool timeout)
+{
+    fixture_t f;
+    thvd1450_auto_de_port_t p;
+    setup_auto(&f, &p);
+    send(&f, 200U);
+    reach_auto(&f, target);
+    const unsigned starts = f.m.starts;
+    if (timeout) {
+        f.m.now = f.transport.transaction_start_us + 200U;
+    } else {
+        assert(thvd1450_transport_abort(&f.transport) == THVD1450_TRANSPORT_OK);
+        tx_event(&f, f.m.id, THVD1450_UART_TX_ERROR | THVD1450_UART_TX_WIRE_DONE);
+    }
+    const thvd1450_transport_event_t e = terminal(&f);
+    assert(e.result == (timeout ? THVD1450_TRANSPORT_RESULT_TIMEOUT :
+        THVD1450_TRANSPORT_RESULT_ABORTED));
+    assert(e.buffer_released && e.bus_release_confirmed && e.rx_ready && !e.cleanup_failed);
+    assert(f.m.starts == starts && f.m.releases == 0U && !f.m.de);
+}
+
+/* A low direction pin is insufficient until old TX producers are retired. */
+static void test_auto_unretired_sources(void)
+{
+    fixture_t f;
+    thvd1450_auto_de_port_t p;
+    setup_auto(&f, &p);
+    send(&f, 200U);
+    wait_start(&f);
+    f.m.de = false;
+    f.m.nre = false;
+    f.m.quiescent = true;
+    tx_event(&f, f.m.id, THVD1450_UART_TX_WIRE_DONE);
+    step(&f);
+    for (unsigned i = 0U; i < 20U; ++i) {
+        step(&f);
+    }
+    assert(!state(&f).bus_release_confirmed && !f.m.remote);
+    assert(state(&f).state == THVD1450_TRANSPORT_STATE_TX_HOLD_WAIT);
+    f.m.auto_sources_live = false;
+    assert(terminal(&f).result == THVD1450_TRANSPORT_RESULT_SUCCESS);
+}
+
+/* Invalidate prior idle evidence and repeat release if the port loses it. */
+static void test_auto_lost_idle(void)
+{
+    fixture_t f;
+    thvd1450_auto_de_port_t p;
+    setup_auto(&f, &p);
+    send(&f, 200U);
+    wait_start(&f);
+    assert(thvd1450_transport_abort(&f.transport) == THVD1450_TRANSPORT_OK);
+    step(&f);
+    assert(f.m.aborts == 1U);
+    step(&f);
+    f.m.fail_direction = true;
+    step(&f);
+    assert(!state(&f).bus_release_confirmed && !state(&f).rx_ready);
+    step(&f);
+    assert(f.m.aborts > 1U);
+    const thvd1450_transport_event_t e = terminal(&f);
+    assert(e.result == THVD1450_TRANSPORT_RESULT_ABORTED && e.cleanup_failed);
+    assert(e.buffer_released && !e.bus_release_confirmed && !e.rx_ready);
+    f.m.fail_direction = false;
+    assert(thvd1450_transport_recover(&f.transport) == THVD1450_TRANSPORT_OK);
+    assert(terminal(&f).result == THVD1450_TRANSPORT_RESULT_SUCCESS);
+}
+
+/* Partial start failure must run abort even when start never returned OK. */
+static void test_auto_partial_start(void)
+{
+    fixture_t f;
+    thvd1450_auto_de_port_t p;
+    setup_auto(&f, &p);
+    f.m.prepare_pending = 2U;
+    f.m.start_busy = 2U;
+    f.m.start_error = true;
+    send(&f, 200U);
+    const thvd1450_transport_event_t e = terminal(&f);
+    assert(e.result == THVD1450_TRANSPORT_RESULT_ERROR && !e.cleanup_failed);
+    assert(e.buffer_released && e.bus_release_confirmed && e.rx_ready);
+    assert(f.m.starts == 1U && f.m.aborts != 0U && f.m.releases == 0U && !f.m.de);
+}
+
+/* Verify upper-bound clock conversion and both guard deadlines across rollover. */
+static void test_auto_clock(void)
+{
+    fixture_t f;
+    thvd1450_auto_de_port_t p = setup_auto_port(&f);
+    f.gpio.tick_max_hz = 1100000U;
+    thvd1450_auto_de_config_t cfg = {
+        .control = THVD1450_CTRL_TIED, .timing = {10U, 14U, 1U},
+        .tx_hold_us = 1U, .cleanup_timeout_ticks = 100U
+    };
+    assert(thvd1450_transport_init_auto_de(&f.transport, &cfg, &p) ==
+        THVD1450_TRANSPORT_OK);
+    const uint32_t start = f.m.now;
+    thvd1450_transport_process(&f.transport);
+    uint32_t deadline;
+    assert(thvd1450_transport_next_deadline(&f.transport, &deadline) ==
+        THVD1450_TRANSPORT_OK && deadline == start + 3U);
+    f.m.now = start + 2U;
+    thvd1450_transport_process(&f.transport);
+    assert(!state(&f).bus_release_confirmed);
+    f.m.now = start + 3U;
+    thvd1450_transport_process(&f.transport);
+    assert(state(&f).bus_release_confirmed && !f.m.remote);
+    assert(thvd1450_transport_next_deadline(&f.transport, &deadline) ==
+        THVD1450_TRANSPORT_OK && deadline == start + 17U);
+    f.m.now = start + 16U;
+    thvd1450_transport_process(&f.transport);
+    assert(!f.m.remote);
+    f.m.now = start + 17U;
+    thvd1450_transport_process(&f.transport);
+    assert(f.m.remote && terminal(&f).type == THVD1450_TRANSPORT_EVENT_RX_READY);
+}
+
+/* Software and automatic direction use independent contexts and generations. */
+static void test_auto_mixed_instances(void)
+{
+    fixture_t sw;
+    fixture_t hw;
+    thvd1450_auto_de_port_t p;
+    setup(&sw, THVD1450_CTRL_TIED, THVD1450_UART_INTERRUPT);
+    setup_auto(&hw, &p);
+    send(&sw, 200U);
+    send(&hw, 200U);
+    wait_start(&sw);
+    wait_start(&hw);
+    assert(sw.m.id == hw.m.id);
+    assert(thvd1450_transport_abort(&hw.transport) == THVD1450_TRANSPORT_OK);
+    const thvd1450_transport_event_t e = terminal(&hw);
+    assert(e.result == THVD1450_TRANSPORT_RESULT_ABORTED && e.rx_ready);
+    step(&sw);
+    assert(sw.m.de && state(&sw).tx_buffer_owned && sw.m.aborts == 0U);
+    tx_event(&sw, sw.m.id, THVD1450_UART_TX_WIRE_DONE);
+    sw.m.quiescent = true;
+    assert(terminal(&sw).result == THVD1450_TRANSPORT_RESULT_SUCCESS);
+    assert(hw.m.releases == 0U && hw.m.remote && !hw.m.de);
+}
+
+/* TC at the exact transaction deadline is not a successful completion. */
+static void test_auto_deadline_precedence(void)
+{
+    fixture_t f;
+    thvd1450_auto_de_port_t p;
+    setup_auto(&f, &p);
+    send(&f, 200U);
+    wait_start(&f);
+    f.m.now = f.transport.transaction_start_us + 200U;
+    tx_event(&f, f.m.id, THVD1450_UART_TX_WIRE_DONE);
+    assert(terminal(&f).result == THVD1450_TRANSPORT_RESULT_TIMEOUT);
+}
+
 int main(void)
 {
     for (unsigned c = 0U; c < 3U; ++c) {
@@ -773,7 +962,21 @@ int main(void)
     test_auto_cleanup(false);
     test_auto_cancel(true);
     test_auto_cancel(false);
+    static const thvd1450_transport_state_t auto_states[] = {
+        THVD1450_TRANSPORT_STATE_TX_PREPARE, THVD1450_TRANSPORT_STATE_TX_ACTIVE,
+        THVD1450_TRANSPORT_STATE_TX_HOLD_WAIT, THVD1450_TRANSPORT_STATE_RX_RECOVERY
+    };
+    for (size_t i = 0U; i < sizeof auto_states / sizeof auto_states[0]; ++i) {
+        test_auto_cancel_at(auto_states[i], false);
+        test_auto_cancel_at(auto_states[i], true);
+    }
+    test_auto_unretired_sources();
+    test_auto_lost_idle();
+    test_auto_partial_start();
+    test_auto_clock();
+    test_auto_mixed_instances();
+    test_auto_deadline_precedence();
     puts("transport tests passed: 9 backend/profile pairs, 10 cancellation/timeout paths, minimal binding, instance isolation");
-    puts("hardware auto: validation, normal transfer, guards, abort, timeout and recovery passed");
+    puts("hardware auto: initial tests, 8 cancellation paths and 6 extended scenarios passed");
     return 0;
 }

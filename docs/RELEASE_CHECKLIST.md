@@ -12,7 +12,7 @@
 - [x] Add transport multi-instance isolation regression and standalone core build
 - [ ] Confirm latest exact-checkout CI for the new regression and build
 - [ ] Review license attribution and candidate limitations
-- [ ] Implement and verify hardware-auto direction extension (HA-001–HA-009) or explicitly defer it from the candidate
+- [ ] Confirm extended hardware-auto regression CI and review representative HA-001–HA-009 coverage before tagging
 - [ ] Create alpha tag/release explicitly after review
 
 ## Application and hardware verification

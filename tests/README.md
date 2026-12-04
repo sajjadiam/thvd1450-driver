@@ -71,3 +71,7 @@ The previous unified port and minimal-binding exact-checkout workflows passed (r
 ## Hardware automatic direction increment
 
 Initial mock coverage: no GPIO core, clock-only binding, timing capability rejection, delayed direction release after matching TC, feed/stale events, initial guard boundaries across wrap, independent release and buffer failure evidence, explicit recovery, abort before start and active timeout. Run the existing transport suite; complete HA-001–HA-009 matrix and hardware HA-010 remain open. No target ISR/DMA or pin timing is simulated.
+
+## Extended automatic-direction regression
+
+Baseline run 47337781659 passed. Eight additional cancellation/timeout paths across TX_PREPARE, TX_ACTIVE, TX_HOLD_WAIT and RX_RECOVERY, and six extended scenarios: unretired sources, lost idle evidence, partial start, non-nominal upper clock/rollover, mixed owner instances, TC exactly at timeout. Also check that a serviced RX guard is not returned indefinitely while waiting for quiescence. These are deterministic host simulations; no electrical or true concurrent ISR guarantees. New CI pending at commit creation.

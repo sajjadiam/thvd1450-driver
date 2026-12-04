@@ -154,6 +154,7 @@ typedef struct {
     uint32_t auto_rx_ticks;
     uint32_t auto_disable_ticks;
     bool auto_idle_seen;
+    bool auto_rx_guard_done;
 } thvd1450_transport_handle_t;
 
 /**

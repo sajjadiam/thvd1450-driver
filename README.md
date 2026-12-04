@@ -171,3 +171,5 @@ See [CHANGELOG.md](CHANGELOG.md) and the [alpha release checklist](docs/RELEASE_
 ## Hardware automatic direction (initial implementation)
 
 Optional peripheral-controlled DE for tied DE/nRE now has a portable transport path and initial mock tests; no target hardware validation is claimed. See [design and verification plan](docs/HARDWARE_AUTO_DE.md). No STM32-specific library code or second port header will be added.
+
+Hardware-auto extended regression covers representative fault paths and mixed direction ownership; see [test scope](tests/README.md). Hardware qualification remains separate.

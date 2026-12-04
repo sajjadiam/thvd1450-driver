@@ -119,6 +119,7 @@ static bool thvd1450_transport_auto(const thvd1450_transport_handle_t *h)
 static void thvd1450_transport_auto_reset(thvd1450_transport_handle_t *h)
 {
     h->auto_idle_seen = false;
+    h->auto_rx_guard_done = false;
     h->snapshot.bus_release_confirmed = false;
 }
 
@@ -485,7 +486,7 @@ static uint32_t thvd1450_transport_remaining_deadline(
     if (thvd1450_transport_auto(h)) {
         if (h->auto_idle_seen && (thvd1450_transport_active(state) ||
             thvd1450_transport_cleanup_state(state))) {
-            if (h->snapshot.state != THVD1450_TRANSPORT_STATE_RX_RECOVERY) {
+            if (!h->auto_rx_guard_done) {
                 left = thvd1450_transport_min(left, thvd1450_transport_remaining(now,
                     h->auto_idle_start_us, h->auto_rx_ticks));
             }
@@ -623,9 +624,10 @@ static thvd1450_uart_status_t thvd1450_transport_auto_idle(thvd1450_transport_ha
     }
     h->snapshot.bus_release_confirmed = thvd1450_transport_remaining(now,
         h->auto_idle_start_us, h->auto_disable_ticks) == 0U;
-    return h->snapshot.bus_release_confirmed && thvd1450_transport_remaining(now,
-        h->auto_idle_start_us, h->auto_rx_ticks) == 0U ? THVD1450_UART_OK :
-        THVD1450_UART_PENDING;
+    h->auto_rx_guard_done = thvd1450_transport_remaining(now,
+        h->auto_idle_start_us, h->auto_rx_ticks) == 0U;
+    return h->snapshot.bus_release_confirmed && h->auto_rx_guard_done ?
+        THVD1450_UART_OK : THVD1450_UART_PENDING;
 }
 
 /* Start cleanup before any further normal core step can assert DE. */
@@ -704,9 +706,14 @@ static void thvd1450_transport_fail_cleanup(thvd1450_transport_handle_t *h)
     const thvd1450_uart_port_t *p = h->binding.uart;
     const bool tx = h->snapshot.state == THVD1450_TRANSPORT_STATE_ABORTING;
     const bool recovery = h->snapshot.state == THVD1450_TRANSPORT_STATE_RECOVERING;
-    if (thvd1450_transport_auto(h) && !tx && !recovery) {
-        /* Initial/idle failure still requests direction release; no software GPIO fallback. */
-        (void)p->ops.request_abort(p->context, h->snapshot.operation_id);
+    if (thvd1450_transport_auto(h)) {
+        if (!tx && !recovery) {
+            thvd1450_transport_auto_reset(h);
+        }
+        if (!h->snapshot.bus_release_confirmed) {
+            /* Last bounded release attempt; never infer idle from the abort return. */
+            (void)p->ops.request_abort(p->context, h->snapshot.operation_id);
+        }
     }
     (void)p->ops.configure_rx(p->context, THVD1450_UART_RX_SUPPRESS);
     h->snapshot.rx_ready = false;
@@ -739,6 +746,10 @@ static void thvd1450_transport_cleanup_auto(thvd1450_transport_handle_t *h, bool
     }
     h->phase = THVD1450_TRANSPORT_PHASE_SECOND;
     const thvd1450_uart_status_t idle = thvd1450_transport_auto_idle(h);
+    if (idle == THVD1450_UART_ERROR) {
+        /* An earlier abort acknowledgement cannot substitute for lost idle evidence. */
+        h->uart_abort_done = false;
+    }
     if (thvd1450_transport_cleanup_expired(h)) {
         thvd1450_transport_fail_cleanup(h);
         return;
@@ -901,7 +912,7 @@ static bool thvd1450_transport_start(thvd1450_transport_handle_t *h)
     return r == THVD1450_UART_OK || r == THVD1450_UART_BUSY;
 }
 
-/* Keep DE active until both final TC hold and buffer quiescence are established. */
+/* Software holds DE; automatic direction independently verifies idle and RX guards. */
 static bool thvd1450_transport_hold(thvd1450_transport_handle_t *h)
 {
     if (h->snapshot.tx_buffer_owned &&
