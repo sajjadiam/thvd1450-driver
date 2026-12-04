@@ -4,9 +4,54 @@ A portable embedded C driver project for the Texas Instruments THVD1450 half-dup
 
 ![Language](https://img.shields.io/badge/language-C-blue)
 ![Interface](https://img.shields.io/badge/interface-RS--485-blue)
-![Status](https://img.shields.io/badge/status-in%20development-orange)
+![Status](https://img.shields.io/badge/status-alpha%20candidate-orange)
+[![Host C11 tests](https://github.com/sajjadiam/thvd1450-driver/actions/workflows/host-tests.yml/badge.svg?branch=main)](https://github.com/sajjadiam/thvd1450-driver/actions/workflows/host-tests.yml)
 
-> **Project status:** Preparing v0.1.0-alpha. Portable core and optional transport are implemented; the previous exact-checkout CI passed. Application hardware integration and HIL remain unvalidated. No release tag or production qualification is claimed.
+> **Project status — 2026-12-04:** Alpha candidate (host-verified, hardware-unvalidated). The portable core, optional UART transport and hardware automatic DE path are implemented. The latest verified implementation is [dedc2d3](https://github.com/sajjadiam/thvd1450-driver/commit/dedc2d38332790efea3499c73b42ff9ca9e51cbf); its [GCC/Clang CI run #7](https://github.com/sajjadiam/thvd1450-driver/actions/runs/47344432788) passed. No v0.1.0-alpha release tag has been published. Intended for evaluation and application integration, not production-qualified use.
+
+## Current implementation and verification status
+
+| Capability | Implementation | Verification |
+| --- | --- | --- |
+| Software DE, tied DE/nRE | Available | Host regression passed |
+| Software DE, independent DE/nRE | Available | Host regression passed |
+| Software DE, DE-only (nRE held low) | Available | Host regression passed |
+| Peripheral-owned automatic DE, tied DE/nRE | Available via `thvd1450_transport_init_auto_de()` | Initial and extended host regression passed |
+| Hardware automatic DE, independent or DE-only wiring | Not supported | Not applicable |
+| Optional UART transport, timeout, abort and recovery | Available | Representative host regression passed |
+| UART interrupt, DMA and polling | Application-provided backend contract | Simulated backends only; no bundled MCU driver |
+| Multi-instance (including mixed direction ownership) | Available | Host isolation tests passed |
+| Independent core build, C11 warnings, ASan/UBSan | Available | GCC/Clang CI passed |
+| STM32G0B1CBT6 target integration and HIL | Pending | Not hardware-validated |
+| Target Flash/RAM/stack usage, worst-case latency and reliable baud rate | Not measured | No target performance claim |
+| Final code review and alpha release | Pending | No published release tag |
+
+The library has 21 public APIs, a single hardware contract header
+(`thvd1450_port.h`), caller-owned handles and no heap, HAL, CMSIS or RTOS
+dependency. The core can be built without the optional transport source.
+API and handle layout may still change before a stable release; no binary
+ABI compatibility is promised.
+
+### Before using on real hardware
+
+- The application must configure and own GPIO/pin mux, clocks, timer, UART,
+  DMA, interrupts, RX buffering and protocol/bus arbitration.
+- For hardware automatic DE, only tied DE/nRE is supported. Use an exclusive
+  peripheral direction owner; do not combine software GPIO DE writes with
+  automatic DE. Do not confuse automatic DE with RTS/CTS flow control.
+- The application must guarantee actual assertion/hold timing, stable inactive
+  direction and safe retirement of TX sources. UART TC, direction idle and
+  buffer quiescence are distinct conditions.
+- Default timing guards are provisional conservative policy values, not a
+  measured guarantee for simultaneous tied-pin switching. Verify first/last
+  bits, abort, RX turnaround, clock tolerance and worst-case service latency
+  on the actual board. The device's 50 Mbps specification is not a verified
+  system baud rate.
+- Host mocks and sanitizers do not prove physical timing or actual ISR/DMA
+  concurrency safety. Complete target validation before production use.
+
+See [porting guide](docs/PORTING_GUIDE.md), [hardware automatic DE design](docs/HARDWARE_AUTO_DE.md),
+[host test scope](tests/README.md) and [release checklist](docs/RELEASE_CHECKLIST.md).
 
 ## Overview
 
@@ -80,15 +125,21 @@ During transmission, DE must remain asserted until the UART has physically trans
 
 ```text
 Application / protocol
-        |                    Application-owned hardware callbacks
-        v                                  ^
-Optional transport --> Transceiver core --> thvd1450_port.h
-                                           | (contract only)
-                                           v
-                               GPIO / Timer / UART / DMA
+        |
+        +-- Core-only software DE --> Transceiver core --+
+        |                                                |
+        +-- Optional UART transport                      |
+              +-- Software DE ------> Transceiver core --+
+              +-- Hardware Auto DE (tied, no core) ------+
+                                                         |
+                                               thvd1450_port.h
+                                                (contract only)
+                                                         |
+                                     Application-owned GPIO / Timer / UART / DMA
 ```
 
-- **Driver core:** Transceiver mode control, transition sequencing, and timing requirements.
+- **Driver core:** Software-owned transceiver mode control, transition sequencing, and timing requirements.
+- **Optional transport:** UART transaction lifecycle, final wire completion, buffer ownership and recovery. Hardware Auto DE uses a peripheral-owned direction path without binding a GPIO core.
 - **Application port:** GPIO, timebase and optional UART callbacks implemented by the integrator. Peripheral configuration, IRQs, DMA, RX storage and board pin selection belong to the application.
 - **Protocol layer:** Framing, CRC, addressing, and bus arbitration remain outside the driver core.
 
@@ -142,7 +193,10 @@ Run the portable core and transport host tests as documented in [tests/README.md
 - [x] Add MIT license
 - [x] Prepare alpha release checklist
 - [x] Implement optional hardware automatic direction (tied DE/nRE)
-- [ ] Complete hardware-auto regression coverage and target validation
+- [x] Add extended hardware-auto regression and mixed-instance tests; host CI passed
+- [ ] Complete final code review and remaining coverage gaps
+- [ ] Validate hardware-auto direction, abort and timing on target hardware
+- [ ] Measure target resource usage and worst-case latency
 - [ ] Verify and publish the alpha release
 
 ## References
@@ -158,18 +212,18 @@ This is an independent driver project and is not affiliated with or endorsed by 
 
 ## Asynchronous transport contract
 
-See [Transport API](docs/TRANSPORT_API.md) for generation-tagged UART events, physical TC, timeout/abort, RX acceptance and TX buffer ownership. The core cancellation extension and hardened transport source have initial passing host tests; see [host verification](tests/README.md) for the precise scope and limitations.
+See [Transport API](docs/TRANSPORT_API.md) for generation-tagged UART events, physical TC, timeout/abort, RX acceptance and TX buffer ownership. The core cancellation extension and both software and hardware-auto transport paths have passing host regression tests; see [host verification](tests/README.md) for the precise scope and limitations.
 
 ## Minimal application integration
 
-Tied wiring needs only four core callbacks. Optional transport adds six required UART callbacks; has_events and read_rx can be omitted. The transport automatically uses the core clock if clock_port is NULL. See [porting guide](docs/PORTING_GUIDE.md) and [API review](docs/API_REVIEW.md).
+Software DE with tied wiring needs four core callbacks. Optional transport adds six required UART callbacks; `has_events` and `read_rx` can be omitted. The software transport automatically uses the core clock if `clock_port` is NULL. Hardware Auto DE instead needs a clock-only descriptor, six UART callbacks and `query_direction_idle`, with no GPIO core or GPIO callbacks. See [porting guide](docs/PORTING_GUIDE.md) and [API review](docs/API_REVIEW.md).
 
 ## Release preparation
 
 See [CHANGELOG.md](CHANGELOG.md) and the [alpha release checklist](docs/RELEASE_CHECKLIST.md). Hardware qualification is still open; no MCU-specific implementation is bundled.
 
-## Hardware automatic direction (initial implementation)
+## Hardware automatic direction
 
-Optional peripheral-controlled DE for tied DE/nRE now has a portable transport path and initial mock tests; no target hardware validation is claimed. See [design and verification plan](docs/HARDWARE_AUTO_DE.md). No STM32-specific library code or second port header will be added.
+Use `thvd1450_transport_init_auto_de()` with `thvd1450_auto_de_config_t` and `thvd1450_auto_de_port_t`. The application configures active-high automatic DE, supplies guaranteed minimum assertion and hold delays in ns, and implements stable inactive-direction evidence. The transport rejects inadequate timing capabilities. Existing send, abort, recover, process and event APIs are shared by both direction paths.
 
-Hardware-auto extended regression covers representative fault paths and mixed direction ownership; see [test scope](tests/README.md). Hardware qualification remains separate.
+Initial and extended host regression passed, including eight cancellation/timeout paths, representative partial-start and release failures, clock rollover, and mixed software/hardware instances. See [design and verification plan](docs/HARDWARE_AUTO_DE.md) and [test scope](tests/README.md). Hardware qualification remains separate.
