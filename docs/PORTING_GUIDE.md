@@ -134,3 +134,7 @@ per loop iteration. Do not drain has_pending in an unbounded loop. The
 transport binding can omit clock_port; the core is the timebase authority.
 
 For a practical integration sequence, see [APPLICATION_INTEGRATION.md](APPLICATION_INTEGRATION.md).
+
+## Planned hardware-auto direction
+
+Hardware automatic DE is a separate direction owner, not RTS/CTS flow control. For tied DE/nRE it will use the optional transport without a GPIO core binding. Do not use the current software path with dummy callbacks or concurrent hardware DE. The proposed timing and abort contract is in [HARDWARE_AUTO_DE.md](HARDWARE_AUTO_DE.md); this feature is not implemented yet.

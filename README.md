@@ -141,6 +141,7 @@ Run the portable core and transport host tests as documented in [tests/README.md
 - [x] Document application integration (no bundled board firmware)
 - [x] Add MIT license
 - [x] Prepare alpha release checklist
+- [ ] Implement and verify optional hardware automatic direction (tied DE/nRE)
 - [ ] Verify and publish the alpha release
 
 ## References
@@ -165,3 +166,7 @@ Tied wiring needs only four core callbacks. Optional transport adds six required
 ## Release preparation
 
 See [CHANGELOG.md](CHANGELOG.md) and the [alpha release checklist](docs/RELEASE_CHECKLIST.md). Hardware qualification is still open; no MCU-specific implementation is bundled.
+
+## Hardware automatic direction (planned)
+
+Optional peripheral-controlled DE for tied DE/nRE is under development; software direction remains implemented and host-verified. See [design and verification plan](docs/HARDWARE_AUTO_DE.md). No STM32-specific library code or second port header will be added.

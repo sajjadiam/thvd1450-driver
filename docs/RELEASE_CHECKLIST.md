@@ -12,6 +12,7 @@
 - [x] Add transport multi-instance isolation regression and standalone core build
 - [ ] Confirm latest exact-checkout CI for the new regression and build
 - [ ] Review license attribution and candidate limitations
+- [ ] Implement and verify hardware-auto direction extension (HA-001–HA-009) or explicitly defer it from the candidate
 - [ ] Create alpha tag/release explicitly after review
 
 ## Application and hardware verification
@@ -54,3 +55,5 @@ unvalidated-hardware limitations. Do not label it production-ready.
 A stable target-supported release requires hardware evidence and the
 remaining application-level concurrency/latency checks. No target test
 results or resource numbers are claimed here.
+
+Hardware-auto target verification (HA-010) is additionally required before claiming that profile is hardware-validated. See [design](HARDWARE_AUTO_DE.md).

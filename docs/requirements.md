@@ -153,3 +153,16 @@ Tests are planned, not executed. The hardware matrix, quantitative system latenc
 
 - [TI THVD1450 product page](https://www.ti.com/product/THVD1450)
 - [TI THVD14xx datasheet](https://www.ti.com/lit/ds/symlink/thvd1450.pdf), SLLSEY3E baseline: §6 (p. 5), §7.4 (p. 9), §7.7 (p. 10), §7.8 (p. 11), §8 (pp. 16–17), §9.4.1 (p. 19), §10 (pp. 22–27), §11 (p. 28), §12 (p. 29).
+
+## Hardware automatic direction extension (approved scope; implementation pending)
+
+| ID | Requirement |
+| --- | --- |
+| FR-014 | The optional transport SHALL distinguish software direction ownership from peripheral automatic direction ownership and initially support hardware auto only for tied DE/nRE. |
+| FR-015 | Hardware auto SHALL start UART without software DE assertion or a software TX-ready prerequisite. The application SHALL guarantee peripheral assertion and hold timing. |
+| FR-016 | Hardware-auto completion SHALL require final wire completion, stable inactive direction, elapsed RX/disable guards, quiescence and remote acceptance. |
+| FR-017 | Hardware-auto abort SHALL retire TX sources and establish inactive direction independently of buffer quiescence; failed evidence SHALL be reported conservatively. |
+| TR-008 | Inadequate hardware timing capability SHALL be rejected before transmission; no silent saturation or fallback. |
+| SW-008 | Hardware auto SHALL use the single application-owned port contract without MCU-specific code or dummy GPIO callbacks. Existing software behavior SHALL be preserved. |
+
+See [HARDWARE_AUTO_DE.md](HARDWARE_AUTO_DE.md) for detailed design and test IDs.

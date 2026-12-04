@@ -282,3 +282,7 @@ The owner calls process to execute one normal GPIO step or finalize a transition
 ## ADR-012 — Minimal application binding
 
 Keep GPIO/time and UART operation tables separate. The optional UART event hint need not be implemented for a periodic owner loop. Derive the transport timebase from the bound core when clock_port is omitted; explicit mismatches remain invalid. Preserve all public API numbers and the independent release/quiescence/error contracts. See [API complexity review](API_REVIEW.md).
+
+## ADR-013 — Hardware automatic direction (approved direction; design increment)
+
+Wiring profile and direction ownership are independent. Retain the software mode core; introduce an explicit transport-only hardware-auto path for tied DE/nRE, with no GPIO core bound and no vendor-specific source. Application-owned hardware timing, stable inactive-direction evidence and independent quiescence are required. See [HARDWARE_AUTO_DE.md](HARDWARE_AUTO_DE.md) for the proposed interface and verification plan. Existing software direction remains the only implemented profile until the new code and tests pass.

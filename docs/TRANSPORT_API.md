@@ -180,3 +180,7 @@ See [tests/README.md](../tests/README.md) for exercised cases and remaining gaps
 ## Minimal binding
 
 The optional has_events hint may be NULL. The transport then conservatively reports pending in initialized non-fault states and relies on periodic service. read_rx remains optional. A NULL binding.clock_port resolves to the retained core clock; an explicit mismatch is rejected. No timing, error precedence or buffer-ownership rules are relaxed.
+
+## Planned automatic direction extension
+
+The existing contract describes software-owned direction. The approved hardware-auto design adds an explicit transport-only binding with application-owned peripheral DE, independent inactive-direction evidence and no core GPIO operations. See [HARDWARE_AUTO_DE.md](HARDWARE_AUTO_DE.md); its implementation and host/HIL verification are pending.
