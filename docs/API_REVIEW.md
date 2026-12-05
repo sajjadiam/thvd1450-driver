@@ -23,7 +23,7 @@ from eleven to ten callbacks, not the number of declared slots (14).
 
 ## Memory and performance
 
-No target ABI measurements are claimed. Actual sizeof depends on pointer,
+The external STM32G0B1 bench records a 124-byte transport handle; see [target evidence](HIL_STM32G0B1.md). No stable target ABI is claimed. Actual sizeof depends on pointer,
 size_t, enum representation and alignment. The handle includes snapshots,
 retained terminal records, time guards and a borrowed TX descriptor; it
 does not contain payload buffers. Place immutable descriptors in read-only

@@ -7,7 +7,7 @@ A portable embedded C driver project for the Texas Instruments THVD1450 half-dup
 ![Status](https://img.shields.io/badge/status-alpha%20candidate-orange)
 [![Host C11 tests](https://github.com/sajjadiam/thvd1450-driver/actions/workflows/host-tests.yml/badge.svg?branch=main)](https://github.com/sajjadiam/thvd1450-driver/actions/workflows/host-tests.yml)
 
-> **Project status — 2026-12-04:** Alpha candidate (host-verified, hardware-unvalidated). The portable core, optional UART transport and hardware automatic DE path are implemented. The latest verified implementation is [dedc2d3](https://github.com/sajjadiam/thvd1450-driver/commit/dedc2d38332790efea3499c73b42ff9ca9e51cbf); its [GCC/Clang CI run #7](https://github.com/sajjadiam/thvd1450-driver/actions/runs/47344432788) passed. No v0.1.0-alpha release tag has been published. Intended for evaluation and application integration, not production-qualified use.
+> **Project status — 2026-12-05:** Alpha candidate (host-verified; representative STM32G0B1 tied Auto DE interrupt HIL passed). See [target evidence](docs/HIL_STM32G0B1.md) for scope and remaining gates. The portable core, optional UART transport and hardware automatic DE path are implemented. The latest verified implementation is [dedc2d3](https://github.com/sajjadiam/thvd1450-driver/commit/dedc2d38332790efea3499c73b42ff9ca9e51cbf); its [GCC/Clang CI run #7](https://github.com/sajjadiam/thvd1450-driver/actions/runs/47344432788) passed. No v0.1.0-alpha release tag has been published. Intended for evaluation and application integration, not production-qualified use.
 
 ## Current implementation and verification status
 
@@ -16,14 +16,14 @@ A portable embedded C driver project for the Texas Instruments THVD1450 half-dup
 | Software DE, tied DE/nRE | Available | Host regression passed |
 | Software DE, independent DE/nRE | Available | Host regression passed |
 | Software DE, DE-only (nRE held low) | Available | Host regression passed |
-| Peripheral-owned automatic DE, tied DE/nRE | Available via `thvd1450_transport_init_auto_de()` | Initial and extended host regression passed |
+| Peripheral-owned automatic DE, tied DE/nRE | Available via `thvd1450_transport_init_auto_de()` | Host regression + representative STM32G0B1 interrupt HIL passed |
 | Hardware automatic DE, independent or DE-only wiring | Not supported | Not applicable |
 | Optional UART transport, timeout, abort and recovery | Available | Representative host regression passed |
-| UART interrupt, DMA and polling | Application-provided backend contract | Simulated backends only; no bundled MCU driver |
+| UART interrupt, DMA and polling | Application-provided backend contract | Interrupt HIL on STM32G0B1; DMA/polling target verification open; no bundled MCU driver |
 | Multi-instance (including mixed direction ownership) | Available | Host isolation tests passed |
 | Independent core build, C11 warnings, ASan/UBSan | Available | GCC/Clang CI passed |
-| STM32G0B1CBT6 target integration and HIL | Pending | Not hardware-validated |
-| Target Flash/RAM/stack usage, worst-case latency and reliable baud rate | Not measured | No target performance claim |
+| STM32G0B1CBT6 target integration and HIL | External isolated application bench | Representative tests passed; full qualification open |
+| Target Flash/RAM/stack usage, worst-case latency and reliable baud rate | Linked resources and partial static stack recorded | Five discrete baud profiles passed host tests; WCET/high-water open |
 | Final code review and alpha release | Pending | No published release tag |
 
 The library has 21 public APIs, a single hardware contract header
@@ -195,8 +195,10 @@ Run the portable core and transport host tests as documented in [tests/README.md
 - [x] Implement optional hardware automatic direction (tied DE/nRE)
 - [x] Add extended hardware-auto regression and mixed-instance tests; host CI passed
 - [ ] Complete final code review and remaining coverage gaps
-- [ ] Validate hardware-auto direction, abort and timing on target hardware
-- [ ] Measure target resource usage and worst-case latency
+- [x] Record representative STM32G0B1 Auto DE interrupt HIL, abort/recovery and logic-edge timing
+- [ ] Complete target timing, concurrency and remaining hardware qualification
+- [x] Record isolated target MAP/AXF and partial static stack evidence
+- [ ] Measure stack high-water and worst-case latency under integrated load
 - [ ] Verify and publish the alpha release
 
 ## References
@@ -220,7 +222,7 @@ Software DE with tied wiring needs four core callbacks. Optional transport adds 
 
 ## Release preparation
 
-See [CHANGELOG.md](CHANGELOG.md) and the [alpha release checklist](docs/RELEASE_CHECKLIST.md). Hardware qualification is still open; no MCU-specific implementation is bundled.
+See [CHANGELOG.md](CHANGELOG.md) and the [alpha release checklist](docs/RELEASE_CHECKLIST.md). Representative target evidence is recorded in [STM32G0B1 HIL](docs/HIL_STM32G0B1.md); full hardware qualification remains open. No MCU-specific implementation is bundled.
 
 ## Hardware automatic direction
 

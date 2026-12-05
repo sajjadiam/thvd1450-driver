@@ -1,6 +1,6 @@
 # Asynchronous Transport API — Contract Review
 
-**Status:** Hardened portable implementation and host regression tests published; application integration and HIL pending.
+**Status:** Hardened portable implementation and host regression tests published; representative external STM32G0B1 Auto DE interrupt HIL recorded; full hardware qualification pending.
 **Baseline:** [Architecture](architecture.md), [Requirements](requirements.md), [Coding guidelines](CODING_GUIDELINES.md).
 **Headers:** [transport](../src/thvd1450_transport.h), [UART port](../src/thvd1450_port.h).
 
@@ -175,7 +175,7 @@ The hardened source implements all ten public transport APIs. The initial local 
 
 The transport samples hardware events again before committing success, including after RX opening. Cleanup requires successful UART retirement, independently confirmed quiescence, a safe core RX state, RX suppression/restoration and a healthy mailbox observation. The primary transaction outcome is preserved separately from cleanup failure. Core recovery is attempted at most once per cleanup episode. FAULT requires explicit recovery; no implicit retry or new TX is allowed. Unread terminal records defer owner progress until consumption; the backend must retain sticky notifications in the interim. RX reads are permitted in RX_IDLE and normal TX states, not in FAULT or cleanup. Periodic owner service remains required.
 
-See [tests/README.md](../tests/README.md) for exercised cases and remaining gaps. No target hardware integration or hardware validation is claimed.
+See [tests/README.md](../tests/README.md) for exercised cases and remaining gaps. See [STM32G0B1 HIL](HIL_STM32G0B1.md) for the limited external target validation.
 
 ## Minimal binding
 

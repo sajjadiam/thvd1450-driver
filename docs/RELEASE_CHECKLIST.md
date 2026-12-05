@@ -35,7 +35,7 @@ wiring profile, termination, baud and owner service/IRQ load.
 Use a scope/logic analyzer for D, R, DE, nRE and appropriate differential
 A-B measurements. Simultaneous tied-pin switching is not independently
 characterized by the datasheet enable tests. The default guards are
-provisional; do not advertise a verified baud/turnaround before HIL.
+provisional; advertise only the baud profiles and timing scope actually evidenced by HIL.
 
 ## Resource measurement procedure
 
@@ -53,7 +53,17 @@ RAM/Flash from host ABI or source-line count.
 An alpha may be published after the portable gate passes with explicit
 unvalidated-hardware limitations. Do not label it production-ready.
 A stable target-supported release requires hardware evidence and the
-remaining application-level concurrency/latency checks. No target test
-results or resource numbers are claimed here.
+remaining application-level concurrency/latency checks. Representative external
+STM32G0B1 results and resource numbers are recorded in [target evidence](HIL_STM32G0B1.md).
 
 Hardware-auto target verification (HA-010) is additionally required before claiming that profile is hardware-validated. See [design](HARDWARE_AUTO_DE.md).
+
+### Recorded target evidence — 2026-12-05
+
+- [x] Representative tied Auto DE interrupt TX/RX, stress and fault recovery at 115200.
+- [x] Host matrix at 9600, 19200, 38400, 57600 and 115200.
+- [x] Logic-side DE edge timing and 256-byte pulse width at 115200.
+- [x] Linked Flash/RAM and partial static stack analysis.
+- [ ] Lower-speed MCU counter/register evidence, full HA-010, stack high-water, WCET, physical bus release/R readiness and integrated-load qualification.
+
+See [HIL report](HIL_STM32G0B1.md). No release tag or production acceptance is implied.

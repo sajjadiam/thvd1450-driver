@@ -1,6 +1,6 @@
 # Hardware automatic direction control
 
-**Status:** Initial portable implementation and mock regression added; CI and HIL are separate gates.
+**Status:** Portable implementation, host regression and representative STM32G0B1 tied Auto DE interrupt HIL recorded; full HA-010 qualification remains open. See [target evidence](HIL_STM32G0B1.md).
 **Baseline:** a23b2d3 (host-verified software direction).
 **Scope:** Tied DE/nRE only for the first hardware-auto increment.
 **Development:** Continue directly on main; no feature branch. Existing software behavior remains the default.
@@ -211,3 +211,7 @@ Continuous-frame requirements belong to the UART/protocol integration.
 ## 8. Extended regression and review
 
 The initial exact-checkout CI passed (run 47337781659). The extended suite adds cancellation and timeout at all four reachable automatic normal states, partial start, pending/busy retries, TC at the deadline, lost idle evidence, low DIR with unretired sources, 1.1 MHz upper clock bound across rollover and mixed software/hardware instances. Completed automatic RX guards are removed from next_deadline after service; the transaction/cleanup budget remains active. A lost idle observation invalidates both guards and the abort acknowledgement during cleanup; bounded release is retried and an unconfirmed final release receives one last best-effort abort without claiming success. No API additions. The mock models source retirement separately from pin level; real IRQ/DMA retirement and HIL remain application duties. This is representative coverage, not exhaustive state-space or fault-injection proof. New CI must be confirmed separately.
+
+## 9. Target evidence (2026-12-05)
+
+See [STM32G0B1 HIL](HIL_STM32G0B1.md) for the actual interrupt backend, stress/fault results, five baud profiles, oscilloscope readings and linked resources. HA-010 is partially evidenced; startup, differential bus release/R readiness, interbyte glitches, emergency-release bound, DMA and concurrent load remain open. No change to portable timing policy.

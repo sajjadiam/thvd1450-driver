@@ -1,6 +1,6 @@
 # THVD1450 Driver — Software Architecture
 
-**Status:** Approved architectural choices; detailed API contracts proposed, portable core and host tests implemented; portable transport and initial host tests implemented; application integration and hardware validation pending.  
+**Status:** Approved architectural choices; detailed API contracts proposed, portable core and host tests implemented; portable transport and initial host tests implemented; representative external STM32G0B1 Auto DE interrupt HIL recorded; full hardware qualification pending. See [target evidence](HIL_STM32G0B1.md).  
 **Language:** ISO C11 (freestanding embedded C)  
 **Execution:** Non-blocking, bare-metal, event-driven hybrid  
 **First target:** STM32G0B1CBT6  

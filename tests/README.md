@@ -39,7 +39,7 @@ of previously accepted RX and coalesced RX notifications, failed event mailbox.
 The test backend is a deterministic UART simulation, not an actual STM32
 IT/DMA/polling implementation or ring-buffer implementation. Actual ISR
 races, hardware TC sequencing, circular DMA RX, measured turnaround, complete
-target integration and HIL remain outstanding.
+representative STM32G0B1 tied Auto DE interrupt HIL is now recorded; full qualification remains outstanding. See [target evidence](../docs/HIL_STM32G0B1.md).
 
 ## Recorded local run
 
